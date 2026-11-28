@@ -10,6 +10,8 @@ Opting a repository in gives the pipeline what it needs from that repository:
 - **Labels**, so issues and pull requests can move through the stages.
 - **Commands and verification in `CLAUDE.md`**, so agents can build, test, and lint without guessing, and can tell a healthy run from a broken one.
 - **A review policy in `REVIEW.md`**, so reviewers agree on what blocks a change and what does not.
+- **Permission to run those commands**, so an unattended session doesn’t stop at a permission prompt.
+- **Repository settings that keep the agent short of the merge**: a review required on the default branch, and an agent account that can push but not approve. This skill only checks them; changing them is the owner’s decision.
 
 A repository counts as adopted when its default branch has a `CLAUDE.md` with both sections below and a `REVIEW.md`. Labels alone don’t count, because they exist before the pull request is merged.
 
@@ -35,6 +37,7 @@ Run `scripts/labels.sh owner/repo` from this skill’s folder. It creates any of
 | `build:in-progress`       | An agent is building the plan                   |
 | `build:blocked`           | The build needs the owner before it can go on   |
 | `pr:needs-review`         | The pull request is waiting for the owner       |
+| `risk:high`               | Needs the owner’s full review: the build leaves the pull request as a draft |
 
 Labels are repository settings, not files, so they are created directly rather than through the pull request. Report what the script printed.
 
@@ -69,16 +72,30 @@ Agents need exactly one command each for **build**, **test**, and **lint**, and 
    - If a section exists, add only what is missing. Don’t reword or reorder lines that are already correct.
    - If `CLAUDE.md` doesn’t exist, create it with just these two sections.
 
+6. Some checks are too slow or costly for every session but must pass before a merge, such as a model-graded eval suite. Ask whether the repository has any. List each under `Verifying your work` in a `Before merging:` list, with its command and healthy output, so the loop runs them locally before the pull request can merge.
+
 ## 3. Review policy in REVIEW.md
 
 - If the repository has no `REVIEW.md`, copy `templates/REVIEW.md` from this skill’s folder to the repository root. Fill in the do-not-report list from what the repository’s tools already enforce: if Biome, Prettier, ESLint, Ruff, or `gofmt` runs in CI or a hook, formatting they fix is not reported.
 - If it exists, check that it has severity definitions (what makes a finding Important), review passes, a cap on nits, and a do-not-report list. Add only the parts that are missing, using the template’s wording. The repository’s existing policy wins wherever it says something different.
 
-## 4. Pull request
+## 4. Permissions in .claude/settings.json
 
-- If steps 2 and 3 changed nothing, don’t create a branch or a pull request. Say that the repository is already adopted, and list the labels the script created, if any.
-- Otherwise, commit each file on its own with a Conventional Commit, such as `docs: add commands and verification to CLAUDE.md` and `docs: add review policy`.
-- Push, then open the pull request (or update the open one). Its description follows the pull request structure in `engineering-standards`, with the real command output under Verification.
+Add each command from step 2 (including the `Before merging:` ones) to `permissions.allow` in `.claude/settings.json`, as `Bash(<command>)` with the exact command string, for example `"Bash(npm test -- --run)"`. Read the file first and keep everything in it; only add entries that are missing. Allow nothing beyond the recorded commands: the point is that verification never waits on a prompt, not a wider allowlist.
+
+## 5. Repository settings (check only)
+
+Check these and report each as in place or missing, with the setting that would fix it. Don’t change repository settings or invite anyone yourself.
+
+- **The default branch requires a pull request with at least one approving review.** Check rulesets with `gh api repos/{owner}/{repo}/rules/branches/{branch}` (look for a `pull_request` rule) and classic protection with `gh api repos/{owner}/{repo}/branches/{branch}/protection` (a 404 means none). Without it, nothing stops a push to the default branch.
+- **The agent account can push.** The loop opens pull requests as a separate account so that the owner’s approval is a real review: GitHub doesn’t let anyone approve their own pull request. Take the account from `AGENT_GH_USER`, or ask for it, and check `gh api repos/{owner}/{repo}/collaborators/{user}/permission --jq .permission` is `write` or `maintain`, never `admin`, which could bypass the rules.
+- **The default branch requires the `local-verification` status check**, which the loop posts after running the `Before merging:` commands locally. Recommend it only once the repository has such commands.
+
+## 6. Pull request
+
+- If steps 2 to 4 changed nothing, don’t create a branch or a pull request. Say that the repository is already adopted, and list the labels the script created and the settings step 5 found missing, if any.
+- Otherwise, commit each file on its own with a Conventional Commit, such as `docs: add commands and verification to CLAUDE.md`, `docs: add review policy`, and `chore: allow the verification commands`.
+- Push, then open the pull request (or update the open one). Its description follows the pull request structure in `engineering-standards`, with the real command output under Verification and the settings step 5 found missing under Risks.
 - Never merge it. Adoption takes effect when the owner merges.
 
 ## Running it again

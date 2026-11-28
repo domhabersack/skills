@@ -18,6 +18,7 @@ labels=(
   "build:in-progress|1d76db|An agent is building the plan"
   "build:blocked|b60205|The build needs the owner before it can go on"
   "pr:needs-review|fbca04|The pull request is waiting for the owner"
+  "risk:high|b60205|Needs the owner's full review; the build leaves the PR as a draft"
 )
 
 existing="$(gh label list --repo "$repo" --limit 1000 --json name --jq '.[].name')"

@@ -28,7 +28,7 @@ fail() { echo "  $1" >&2; exit 1; }
 printf 'agent\nbug\n' >"$LABELS"
 : >"$CALLS"
 out="$("$script" octocat/hello)"
-[[ "$(grep -c '^created' <<<"$out")" == 8 ]] || fail "first run should create 8 labels: $out"
+[[ "$(grep -c '^created' <<<"$out")" == 9 ]] || fail "first run should create 9 labels: $out"
 grep -qx 'exists   agent' <<<"$out" || fail "first run should leave agent alone: $out"
 grep -q -- '--repo octocat/hello --color b60205 --description The build needs the owner before it can go on' "$CALLS" ||
   fail "build:blocked should get its color and description: $(cat "$CALLS")"
@@ -37,7 +37,7 @@ grep -q 'label create agent' "$CALLS" && fail "agent already existed and must no
 # Running again changes nothing.
 : >"$CALLS"
 out="$("$script" octocat/hello)"
-[[ "$(grep -c '^exists' <<<"$out")" == 9 ]] || fail "second run should find all 9 labels: $out"
+[[ "$(grep -c '^exists' <<<"$out")" == 10 ]] || fail "second run should find all 10 labels: $out"
 [[ ! -s "$CALLS" ]] || fail "second run should create nothing: $(cat "$CALLS")"
 
 # Without an argument, it uses the current repository.
