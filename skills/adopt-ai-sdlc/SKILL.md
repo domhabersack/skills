@@ -1,6 +1,6 @@
 ---
 name: adopt-ai-sdlc
-description: Use when opting a GitHub repository into the agent pipeline (grill, plan, build, review), or when asked to adopt, onboard, or set up a repo for the AI SDLC, the agent workflow, or the work-issues loop, including `/skills:adopt-ai-sdlc`. Creates the pipeline labels (`agent`, `intent:needs-grilling`, `spec:approved`, `plan:*`, `build:*`, `pr:needs-review`), makes sure CLAUDE.md has one-command build, test, and lint with healthy output under “Commands” and “Verifying your work”, and adds a REVIEW.md, all through a pull request. Use it even when the request only says “set up the agent labels”, “get this repo ready for the agents”, or “the loop says this repo isn’t adopted”. Not for applying a label to an issue or for running a pipeline stage.
+description: Use when opting a GitHub repository into the agent pipeline (grill, plan, build, review), or when asked to adopt, onboard, or set up a repo for the AI SDLC, the agent workflow, or the work-issues loop, including `/skills:adopt-ai-sdlc`. Creates the pipeline labels (`agent`, `intent:needs-grilling`, `spec:*`, `plan:*`, `build:in-progress`, `pr:*`, `agent:blocked`, `risk:low`, `risk:high`), makes sure CLAUDE.md has one-command build, test, and lint with healthy output under “Commands” and “Verifying your work”, and adds a REVIEW.md, all through a pull request. Use it even when the request only says “set up the agent labels”, “get this repo ready for the agents”, or “the loop says this repo isn’t adopted”. Not for applying a label to an issue or for running a pipeline stage.
 ---
 
 # Adopt the AI SDLC
@@ -26,18 +26,23 @@ A repository counts as adopted when its default branch has a `CLAUDE.md` with bo
 
 Run `scripts/labels.sh owner/repo` from this skill’s folder. It creates any of these labels that are missing and leaves existing ones alone, including their colors and descriptions:
 
-| Label                     | Meaning                                         |
-| ------------------------- | ----------------------------------------------- |
-| `agent`                   | The pipeline may work on this issue             |
-| `intent:needs-grilling`   | Waiting for a grilling session with the owner   |
-| `spec:approved`           | Intent and spec approved; the plan comes next   |
-| `plan:needs-review`       | The plan is waiting for the owner’s review      |
-| `plan:changes-requested`  | The owner asked for changes to the plan         |
-| `plan:approved`           | Plan approved; the build comes next             |
-| `build:in-progress`       | An agent is building the plan                   |
-| `build:blocked`           | The build needs the owner before it can go on   |
-| `pr:needs-review`         | The pull request is waiting for the owner       |
-| `risk:high`               | Needs the owner’s full review: the build leaves the pull request as a draft |
+| Label                    | Meaning                                                              |
+| ------------------------ | -------------------------------------------------------------------- |
+| `agent`                  | The pipeline may work on this issue                                  |
+| `intent:needs-grilling`  | Owner: run a grilling session to write the intent and spec           |
+| `spec:needs-review`      | Owner: the spec is written and waiting for approval                  |
+| `spec:approved`          | Loop: intent and spec approved; the plan comes next                  |
+| `plan:needs-review`      | Owner: the plan is in a draft PR waiting for review                  |
+| `plan:changes-requested` | Loop: revise the plan from the PR comments                           |
+| `plan:approved`          | Loop: plan approved; the build comes next                            |
+| `build:in-progress`      | Loop: building the plan                                              |
+| `pr:needs-review`        | Owner: the PR passed review and verification and waits for a merge   |
+| `pr:changes-requested`   | Loop: address the owner’s review on the PR                           |
+| `agent:blocked`          | Owner: the pipeline can’t go on; the latest comment says why         |
+| `risk:low`               | Routine change: the build marks the PR ready for review              |
+| `risk:high`              | Needs the owner’s full review: the build leaves the PR as a draft    |
+
+An issue in the pipeline carries at most one stage label (everything except `agent` and `risk:*`), and from the approved spec on, exactly one `risk:*` label. Colors say whose turn it is: yellow for the owner, blue for the loop, red when the pipeline is stuck.
 
 Labels are repository settings, not files, so they are created directly rather than through the pull request. Report what the script printed.
 

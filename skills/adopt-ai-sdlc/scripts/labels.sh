@@ -8,17 +8,22 @@ set -euo pipefail
 repo="${1:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
 
 # name|color|description
+# Colors say whose turn it is: yellow for the owner, blue for the loop, red when
+# the pipeline is stuck. Classifications get their own colors.
 labels=(
   "agent|5319e7|The pipeline may work on this issue"
-  "intent:needs-grilling|fbca04|Waiting for a grilling session with the owner"
-  "spec:approved|0e8a16|Intent and spec approved; the plan comes next"
-  "plan:needs-review|fbca04|The plan is waiting for the owner's review"
-  "plan:changes-requested|d93f0b|The owner asked for changes to the plan"
-  "plan:approved|0e8a16|Plan approved; the build comes next"
-  "build:in-progress|1d76db|An agent is building the plan"
-  "build:blocked|b60205|The build needs the owner before it can go on"
-  "pr:needs-review|fbca04|The pull request is waiting for the owner"
-  "risk:high|b60205|Needs the owner's full review; the build leaves the PR as a draft"
+  "intent:needs-grilling|fbca04|Owner: run a grilling session to write the intent and spec"
+  "spec:needs-review|fbca04|Owner: the spec is written and waiting for approval"
+  "spec:approved|1d76db|Loop: intent and spec approved; the plan comes next"
+  "plan:needs-review|fbca04|Owner: the plan is in a draft PR waiting for review"
+  "plan:changes-requested|1d76db|Loop: revise the plan from the PR comments"
+  "plan:approved|1d76db|Loop: plan approved; the build comes next"
+  "build:in-progress|1d76db|Loop: building the plan"
+  "pr:needs-review|fbca04|Owner: the PR passed review and verification and waits for a merge"
+  "pr:changes-requested|1d76db|Loop: address the owner's review on the PR"
+  "agent:blocked|b60205|Owner: the pipeline can't go on; the latest comment says why"
+  "risk:low|c5def5|Routine change: the build marks the PR ready for review"
+  "risk:high|d93f0b|Needs the owner's full review; the build leaves the PR as a draft"
 )
 
 existing="$(gh label list --repo "$repo" --limit 1000 --json name --jq '.[].name')"

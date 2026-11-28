@@ -28,16 +28,16 @@ fail() { echo "  $1" >&2; exit 1; }
 printf 'agent\nbug\n' >"$LABELS"
 : >"$CALLS"
 out="$("$script" octocat/hello)"
-[[ "$(grep -c '^created' <<<"$out")" == 9 ]] || fail "first run should create 9 labels: $out"
+[[ "$(grep -c '^created' <<<"$out")" == 12 ]] || fail "first run should create 12 labels: $out"
 grep -qx 'exists   agent' <<<"$out" || fail "first run should leave agent alone: $out"
-grep -q -- '--repo octocat/hello --color b60205 --description The build needs the owner before it can go on' "$CALLS" ||
-  fail "build:blocked should get its color and description: $(cat "$CALLS")"
-grep -q 'label create agent' "$CALLS" && fail "agent already existed and must not be recreated"
+grep -q -- "label create agent:blocked --repo octocat/hello --color b60205 --description Owner: the pipeline can't go on; the latest comment says why" "$CALLS" ||
+  fail "agent:blocked should get its color and description: $(cat "$CALLS")"
+grep -q 'label create agent ' "$CALLS" && fail "agent already existed and must not be recreated"
 
 # Running again changes nothing.
 : >"$CALLS"
 out="$("$script" octocat/hello)"
-[[ "$(grep -c '^exists' <<<"$out")" == 10 ]] || fail "second run should find all 10 labels: $out"
+[[ "$(grep -c '^exists' <<<"$out")" == 13 ]] || fail "second run should find all 13 labels: $out"
 [[ ! -s "$CALLS" ]] || fail "second run should create nothing: $(cat "$CALLS")"
 
 # Without an argument, it uses the current repository.
