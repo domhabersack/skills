@@ -12,3 +12,38 @@ This repo is both a skills.sh source and a Claude Code plugin marketplace (singl
 - Bump `version` in `.claude-plugin/plugin.json` when releasing changes.
 - Before committing, run `claude plugin validate .` and `npx skills add . --list`.
 - Delete files with `trash`, not `rm`.
+
+## Commands
+
+- Build: none. Skills and agents ship as Markdown, with no build step.
+- `tests/run.sh`: unit tests for the scripts that skills and agents run
+- `claude plugin validate .`: lint the plugin and marketplace manifests and frontmatter
+- `mise exec -- npx skills add . --list`: check that skills.sh finds every skill
+
+## Verifying your work
+
+Run the tests and both lint commands before calling a change done, and show their output. A healthy run ends like this:
+
+```
+$ tests/run.sh
+PASS tests/adopt-ai-sdlc/labels.test.sh
+
+$ claude plugin validate .
+✔ Validation passed with warnings
+
+$ mise exec -- npx skills add . --list
+◇  Found 4 skills
+```
+
+The two validation warnings (CLAUDE.md at the plugin root, no icon) are expected.
+
+Before merging:
+
+- `mise exec -- evals/run.sh <skill or agent>...` for every skill or agent the change touches. It runs the trigger evals on each model and costs usage, so the loop runs it locally rather than in CI. Sonnet and Opus must pass; Haiku is reported only. A healthy run ends like this:
+
+  ```
+  $ mise exec -- evals/run.sh adopt-ai-sdlc
+  PASS sonnet adopt-ai-sdlc/plain: loaded before the first change in 8/8 (target 7), loaded in 0/8 near-misses (target 0)
+  PASS opus adopt-ai-sdlc/plain: loaded before the first change in 8/8 (target 7), loaded in 0/8 near-misses (target 0)
+  PASS haiku (reported only) adopt-ai-sdlc/plain: loaded before the first change in 8/8 (target 7), loaded in 0/8 near-misses (target 0)
+  ```

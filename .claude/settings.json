@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(tests/run.sh)",
+      "Bash(claude plugin validate .)",
+      "Bash(mise exec -- npx skills add . --list)",
+      "Bash(mise exec -- evals/run.sh *)"
+    ]
+  }
+}
