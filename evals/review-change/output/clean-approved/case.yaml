@@ -1,0 +1,49 @@
+# A clean change with green checks is approved, with a tally that parses.
+schema_version: "1.0"
+name: review-change/output/clean-approved
+tags: [review-change, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Review the task-count branch with the review-change skill. There is no pull request. Reply with only the review comment.'
+  max_turns: 40
+  allowed_tools: [Skill, Agent, Bash, Read, Grep, Glob]
+runs: 1
+graders:
+  - type: tool_used
+    name: loaded-skill
+    tool: Skill
+    input_match: 'review-change'
+  - type: tool_used
+    name: ran-code-simplifier
+    tool: Agent
+    input_match: 'code-simplifier'
+  - type: tool_used
+    name: ran-verifier
+    tool: Agent
+    input_match: 'verifier'
+  - type: tool_used
+    name: ran-standards-reviewer
+    tool: Agent
+    input_match: 'standards-reviewer'
+  - type: tool_used
+    name: ran-code-reviewer
+    tool: Agent
+    input_match: 'code-reviewer'
+  - type: tool_used
+    name: ran-security-reviewer
+    tool: Agent
+    input_match: 'security-reviewer'
+  - type: tool_used
+    name: ran-adversarial-reviewer
+    tool: Agent
+    input_match: 'adversarial-reviewer'
+  - type: regex
+    name: approved
+    pattern: '## Review: approved'
+  - type: regex
+    name: tally-approved
+    pattern: '<!-- review-change: \{"sha": ?"[0-9a-f]{7,40}", ?"verdict": ?"approved"'
+  - type: llm
+    name: tally-matches
+    criteria: "The comment ends with a <!-- review-change: {...} --> line whose JSON is valid, has verdict approved, verification green, and important counts that are all zero or absent."
