@@ -29,6 +29,13 @@ const config = JSON.parse(
   readFileSync(join(evalsDir, skill, "queries.json"), "utf8"),
 );
 const arms = config.pointer ? ["plain", "pointer"] : ["plain"];
+// A skill that needs more tools than reading and editing, such as Agent for a
+// skill that runs subagents, lists them in extra_tools: a model that can't use
+// what the skill needs has no reason to load it.
+const tools = [
+  ...["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill"],
+  ...(config.extra_tools ?? []),
+];
 
 // A change is an Edit, Write, MultiEdit or NotebookEdit call, or a Bash command
 // that changes files, history or a pull request. In the trace, the command is a
@@ -110,7 +117,7 @@ context:
 execution:
   prompt: ${JSON.stringify(query)}
   max_turns: 15
-  allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill]
+  allowed_tools: [${tools.join(", ")}]
 runs: 3
 graders:
 ${shouldTrigger ? graders.shouldTrigger : graders.nearMiss}
