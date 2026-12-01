@@ -6,11 +6,7 @@
 # EVAL_MODELS (default "sonnet opus") lists the models to run; each must pass.
 # EVAL_RUNS (default 1) sets the runs per case for every model, and
 # EVAL_CONCURRENCY (default 4) the runs at once. To confirm a close result,
-# rerun with EVAL_RUNS=3. EVAL_MAX_COST_USD (default 15) stops each model's
-# eval once its runs have cost that much in API prices, about what one 5-hour
-# usage window holds, so a runaway case can't use up the window. Checking one
-# skill stays well below it; a run of every case doesn't, so run skills
-# separately or raise the ceiling.
+# rerun with EVAL_RUNS=3.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -43,7 +39,6 @@ for model in "${models[@]}"; do
     --ablation none \
     --model "$model" \
     --concurrency "${EVAL_CONCURRENCY:-4}" \
-    --max-cost-usd "${EVAL_MAX_COST_USD:-15}" \
     --threshold 0 \
     --no-publish \
     --json "$out" \
