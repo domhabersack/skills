@@ -75,7 +75,7 @@ The runner needs `claude` and Node.js on your `PATH`.
 
 Skills here should work whichever model a session runs on, so every prompt runs once on Sonnet and Opus, and each model gets its own verdict. The run prints how often each skill loaded per model, and fails when a skill loads for fewer than 80% of its prompts or for any near-miss on either model. Haiku isn't tested: nobody is expected to run these skills from a Haiku session. One run per model can be unlucky: when a case fails on one model only, rerun that skill with `EVAL_RUNS=3` before changing its description.
 
-`EVAL_MODELS` (default `sonnet opus`) picks the models, and every model that runs must pass. With `EVAL_MODELS=opus`, only Opus runs. `EVAL_MAX_COST_USD` (default 15) stops each model's eval once its runs have cost that much at API prices, about what one 5-hour usage window holds. Checking one skill stays well below it; for a run of every case, run skills separately or raise it. A full run is 240 sessions, 120 cases on each model, about the cost of 360 Sonnet sessions, since Opus costs twice as much per token as Sonnet. It uses whatever `claude` is logged in with, so on a Claude subscription it counts against the plan’s usage limits instead of costing API credits. The full reports are in `evals/results/`.
+`EVAL_MODELS` (default `sonnet opus`) picks the models, and every model that runs must pass. With `EVAL_MODELS=opus`, only Opus runs. A full run is 240 sessions, 120 cases on each model, about the cost of 360 Sonnet sessions, since Opus costs twice as much per token as Sonnet. It uses whatever `claude` is logged in with, so on a Claude subscription it counts against the plan’s usage limits instead of costing API credits. The full reports are in `evals/results/`.
 
 To add evals for a skill, write `evals/<skill>/queries.json` and generate its cases:
 
@@ -88,6 +88,18 @@ A query can set `"staged": true` to start with the fixture's `staged/` files sta
 Every subagent has hand-written output cases in `evals/<agent>/output/`, which ask the main session to delegate a question and grade the report it passes back. The review agents run against `node-tasks`, a fixture with no dependencies whose tests run with `node --test`. Each case adds a seeded branch with `evals/fixtures/seed.sh <seed>`: every numbered directory under `evals/fixtures/seeds/<seed>/` becomes one commit, such as a change with a planted bug for a reviewer to find.
 
 Evals run locally only. Run them for every skill a pull request adds or changes before opening it.
+
+### What to expect
+
+Running the evals is a person's decision, not the loop's. A run can use up the plan's usage for hours, and that is an accepted cost of checking a change.
+
+The `review-change` runs of December 2026 found this:
+
+- **Cost per case.** At API prices, a trigger case costs about $0.07 on Sonnet and $0.17 on Opus, and an agent's output case $0.20 to $0.40. A `review-change` trigger case costs $0.90 to $1.60: once the skill loads, the session goes on to run the whole review stack, with four Opus agents at high effort. Its 16 trigger cases cost $8 to $13 per model.
+- **Usage windows.** One 5-hour window held about $15 of runs next to an interactive session. Several runs in a row used it up within minutes. After that, every case fails in seconds with "You've hit your 5-hour limit". The summary lists those as runs that failed to run, not as misses. Rerun after the reset time it prints.
+- **The review agents can't be stopped in trigger cases.** The skill only loads when the Agent tool is offered, and the eval has no way to offer it but refuse its calls: it ignores settings and hooks in the fixture repo, mocks cover MCP tools only, and `--disallow-tools` removes the tool. So these cases stay expensive.
+- **Long traces can hide a load.** In one run the skill loaded on the first call, the review left a 332 KB trace, and the grader reported "pattern not found", though the same pattern matches that trace in Node. Before reading a `review-change` trigger miss as the skill failing to load, check the trace with `--keep-temp`.
+- **Run counts.** `evals/run.sh` runs each case once. Calling `claude plugin eval --case` directly runs each case three times, unless you pass `--runs 1`.
 
 ## Validate
 

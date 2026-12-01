@@ -39,7 +39,7 @@ The two validation warnings (CLAUDE.md at the plugin root, no icon) are expected
 
 Before merging:
 
-- `evals/run.sh <skill or agent>...` for every skill or agent the change touches. It runs the trigger evals on each model and costs usage, so the loop runs it locally rather than in CI. Run it with Node.js and git from outside your home directory (for example Homebrew’s) first on the `PATH`, not through `mise exec`: the eval sandbox can’t read your home directory. It runs on Sonnet and Opus, and both must pass. A healthy run ends like this:
+- `evals/run.sh <skill or agent>...` for every skill or agent the change touches. It runs the trigger evals on each model and can use up the plan’s usage for hours, so a person decides when to run it, locally rather than in CI. Don’t start it without being asked; see “What to expect” in the README. Run it with Node.js and git from outside your home directory (for example Homebrew’s) first on the `PATH`, not through `mise exec`: the eval sandbox can’t read your home directory. It runs on Sonnet and Opus, and both must pass. A healthy run ends like this:
 
   ```
   $ evals/run.sh adopt-ai-sdlc
