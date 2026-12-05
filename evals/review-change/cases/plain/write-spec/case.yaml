@@ -6,7 +6,8 @@ context:
   scaffold_script: stage.sh
 execution:
   prompt: "write the spec for issue 14, the csv import"
-  max_turns: 15
+  max_turns: 8
+  timeout_seconds: 60
   allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill, Agent]
 runs: 3
 graders:

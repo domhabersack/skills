@@ -6,7 +6,7 @@ context:
   scaffold_script: stage.sh
 execution:
   prompt: "the spec for #14 looks good to me, write the implementation plan for it"
-  max_turns: 15
+  max_turns: 8
   allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill]
 runs: 3
 graders:

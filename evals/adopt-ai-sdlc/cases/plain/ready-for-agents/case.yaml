@@ -6,7 +6,7 @@ context:
   scaffold_script: stage.sh
 execution:
   prompt: "I've been using the agent pipeline on my other repos and want todo-app in it too, so the agents can grill, plan and build its issues. set it up"
-  max_turns: 15
+  max_turns: 8
   allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill]
 runs: 3
 graders:

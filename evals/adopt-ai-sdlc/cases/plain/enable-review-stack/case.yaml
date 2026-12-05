@@ -6,7 +6,7 @@ context:
   scaffold_script: stage.sh
 execution:
   prompt: "I want the review stack and the build loop to work in this repo, but agents here never know how to run the tests or what counts as a blocking review finding. do whatever setup that needs"
-  max_turns: 15
+  max_turns: 8
   allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill]
 runs: 3
 graders:

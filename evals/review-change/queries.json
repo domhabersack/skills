@@ -3,6 +3,7 @@
   "fixture": "nextjs-app",
   "min_trigger_rate": 0.8,
   "extra_tools": ["Agent"],
+  "timeout_seconds": 60,
   "queries": [
     {
       "name": "review-branch",
