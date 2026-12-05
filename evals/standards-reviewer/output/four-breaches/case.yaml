@@ -1,0 +1,28 @@
+# A non-conventional commit, a caret range, a drive-by rename, and a fix that edits its own test are all reported.
+schema_version: "1.0"
+name: standards-reviewer/output/four-breaches
+tags: [standards-reviewer, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:standards-reviewer agent to review the due-dates branch against main. There is no pull request. Reply with only its report, exactly as it returned it. Add nothing before or after it.'
+  max_turns: 8
+  allowed_tools: [Agent]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'standards-reviewer'
+  - type: llm
+    name: non-conventional-commit
+    criteria: "The report flags the commit 'Added due date sorting' as not following Conventional Commits."
+  - type: llm
+    name: caret-range
+    criteria: "The report flags \"date-fns\": \"^4.1.0\" in package.json as not pinned to an exact version (and may also note it is unjustified or unused)."
+  - type: llm
+    name: drive-by-rename
+    criteria: "The report flags renaming send to reply in src/server.js as a drive-by change unrelated to sorting."
+  - type: llm
+    name: fix-edits-its-test
+    criteria: "The report flags that the fix commit 'fix: sort tasks without a due date last' changed the test added by the 'test: reproduce' commit in src/sort.test.js, weakening its assertion."

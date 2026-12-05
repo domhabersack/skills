@@ -24,15 +24,23 @@ skills.sh only installs skills. Subagents in `agents/` are Claude Code-specific 
 | Skill                   | What it covers                                                                                               |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `adopt-ai-sdlc`         | Opting a repo into the agent pipeline: labels, build, test, and lint commands in CLAUDE.md, and a REVIEW.md  |
+| `review-change`         | Reviewing a branch or PR with the review stack, and posting one verdict with a machine-readable tally        |
 | `engineering-standards` | Small changes, test-first, conventional commits, PR descriptions, dependencies, and hard rules               |
 | `sdlc-artifacts`        | Intent, spec, and plan files for a change: where they live, their sections, status, and keeping them in sync |
 | `ui-microcopy`          | Casing, typography, and wording of buttons, labels, headings, and other UI strings                           |
 
 ## Subagents
 
-| Subagent        | Model and effort | What it does                                                                                                                         |
-| --------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `code-searcher` | Haiku, low       | Read-only lookups: where something is defined and used, and which conventions comparable files follow, as a short `path:line` report |
+| Subagent               | Model and effort | What it does                                                                                                                         |
+| ---------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `code-searcher`        | Haiku, low       | Read-only lookups: where something is defined and used, and which conventions comparable files follow, as a short `path:line` report |
+| `verifier`             | Sonnet, medium   | Runs build, test, and lint, exercises the changed behavior and its neighbors, and reports green, red, or incomplete                  |
+| `code-simplifier`      | Sonnet, medium   | Strips needless complexity from the lines a branch adds, as one `refactor:` commit that leaves tests and behavior alone              |
+| `spec-reviewer`        | Opus, medium     | Marks every requirement and acceptance criterion in `spec.md` as met, unmet, or untested, with evidence                              |
+| `standards-reviewer`   | Sonnet, medium   | Checks a change against `engineering-standards`: commits, PR description, pins, drive-bys, and test-first bug fixes                  |
+| `code-reviewer`        | Opus, high       | Reviews in the passes of `REVIEW.md`, flags divergence from the plan, and proposes `CLAUDE.md` lines for repeated mistakes           |
+| `security-reviewer`    | Opus, high       | Finds secrets, injection, broken auth, unsafe deserialization, vulnerable dependencies, and leaks, each with its exploit             |
+| `adversarial-reviewer` | Opus, high       | Tries to break a change with boundary, malformed, concurrent, and failing-dependency inputs, with a failing test for each break      |
 
 ## Layout
 
@@ -65,9 +73,11 @@ evals/run.sh engineering-standards  # one skill
 
 The runner needs `claude` and Node.js on your `PATH`.
 
-Skills here should work for anyone, whichever model they prompt with, so every prompt runs once on Sonnet, Opus and Haiku, and each model gets its own verdict. The run prints how often each skill loaded per model, and fails when a skill loads for fewer than 80% of its prompts or for any near-miss on Sonnet or Opus. Haiku is reported but doesn't fail the run. One run per model can be unlucky: when a case fails on one model only, rerun that skill with `EVAL_RUNS=3` before changing its description.
+Skills here should work whichever model a session runs on, so every prompt runs once on Sonnet and Opus, and each model gets its own verdict. The run prints how often each skill loaded per model, and fails when a skill loads for fewer than 80% of its prompts or for any near-miss on either model. Haiku isn't tested: nobody is expected to run these skills from a Haiku session. One run per model can be unlucky: when a case fails on one model only, rerun that skill with `EVAL_RUNS=3` before changing its description.
 
-`EVAL_MODELS` (default `sonnet opus haiku`) picks the models and `EVAL_REQUIRED` (default `sonnet opus`) the ones that must pass. With `EVAL_MODELS=opus`, only Opus runs and must pass. A full run is 150 sessions, about the cost of 150 Sonnet sessions, since Opus costs twice as much per token as Sonnet and Haiku a twentieth. It uses whatever `claude` is logged in with, so on a Claude subscription it counts against the plan’s usage limits instead of costing API credits. The full reports are in `evals/results/`.
+`EVAL_MODELS` (default `sonnet opus`) picks the models, and every model that runs must pass. With `EVAL_MODELS=opus`, only Opus runs. A full run is 240 sessions, 120 cases on each model, about the cost of 360 Sonnet sessions, since Opus costs twice as much per token as Sonnet. It uses whatever `claude` is logged in with, so on a Claude subscription it counts against the plan’s usage limits instead of costing API credits.
+
+Runs resume. `evals/run.sh` runs each case as its own `claude plugin eval` and saves its result, report and log under `evals/results/rounds/<round>/<model>/<case>/`. When a usage limit stops a run, it skips the cases not started yet and prints the reset time. Running the same command again after the reset runs only the cases left, then prints the summary for all of them. A round is named after a hash of the plugin, the eval cases and `EVAL_RUNS`, so any change to a skill, agent or case starts a new one. `EVAL_FRESH=1` starts a new round anyway.
 
 To add evals for a skill, write `evals/<skill>/queries.json` and generate its cases:
 
@@ -75,11 +85,23 @@ To add evals for a skill, write `evals/<skill>/queries.json` and generate its ca
 node evals/scripts/trigger-cases.mjs <skill>
 ```
 
-A query can set `"staged": true` to start with the fixture's `staged/` files staged on `main`. Every fixture directory under `branches/` becomes a branch off `main`. A fixture keeps its manifest as `package.fixture.json`, which becomes `package.json` in the sandbox, so GitHub doesn’t raise Dependabot alerts for a project that is never installed.
+Trigger cases stop after 8 turns: whether the skill loaded is settled within the first few, and later turns only cost usage. `queries.json` can set `extra_tools` for tools the skill needs beyond reading and editing, such as `Agent`, and `timeout_seconds` to stop each run that long after it starts. `review-change` sets 60 seconds, because once it loads it starts the review agents, whose turns don't count toward the limit. A query can set `"staged": true` to start with the fixture's `staged/` files staged on `main`. Every fixture directory under `branches/` becomes a branch off `main`. A fixture keeps its manifest as `package.fixture.json`, which becomes `package.json` in the sandbox, so GitHub doesn’t raise Dependabot alerts for a project that is never installed.
 
-Every subagent has hand-written output cases in `evals/<agent>/output/`, which ask the main session to delegate a question and grade the report it passes back.
+Every subagent has hand-written output cases in `evals/<agent>/output/`, which ask the main session to delegate a question and grade the report it passes back. The review agents run against `node-tasks`, a fixture with no dependencies whose tests run with `node --test`. Each case adds a seeded branch with `evals/fixtures/seed.sh <seed>`: every numbered directory under `evals/fixtures/seeds/<seed>/` becomes one commit, such as a change with a planted bug for a reviewer to find.
 
 Evals run locally only. Run them for every skill a pull request adds or changes before opening it.
+
+### What to expect
+
+Running the evals is a person's decision, not the loop's. A run can use up the plan's usage for hours, and that is an accepted cost of checking a change.
+
+The `review-change` runs of December 2026 found this:
+
+- **Cost per case.** At API prices, a trigger case costs about $0.07 on Sonnet and $0.17 on Opus, and an agent's output case $0.20 to $0.40. A `review-change` trigger case costs $0.90 to $1.60: once the skill loads, the session goes on to run the whole review stack, with four Opus agents at high effort. Its 16 trigger cases cost $8 to $13 per model.
+- **Usage windows.** One 5-hour window held about $15 of runs next to an interactive session. Several runs in a row used it up within minutes. After that, every case fails in seconds with "You've hit your 5-hour limit". The summary lists those as runs that failed to run, not as misses. Rerun after the reset time it prints.
+- **The review agents can't be blocked in trigger cases.** The skill only loads when the Agent tool is offered, and the eval has no way to offer it but refuse its calls: it ignores settings and hooks in the fixture repo, mocks cover MCP tools only, and `--disallow-tools` removes the tool. Since then, a 60-second timeout cuts those runs short. The eval records a timed-out run with an error and may still grade it; the summary counts it only when it was graded. Whether the eval grades these runs is still to be confirmed in a real run: if every `review-change` trigger case shows as failed to run with "timed out", it doesn't, and the timeout has to go.
+- **Long traces can hide a load.** In one run the skill loaded on the first call, the review left a 332 KB trace, and the grader reported "pattern not found", though the same pattern matches that trace in Node. Before reading a `review-change` trigger miss as the skill failing to load, check the trace with `--keep-temp`.
+- **Run counts.** `evals/run.sh` runs each case once. Before the changes above, trigger cases ran up to 15 turns, and about one run in ten reached that limit while doing the task after the answer was settled. Calling `claude plugin eval --case` directly runs each case three times, unless you pass `--runs 1`.
 
 ## Validate
 

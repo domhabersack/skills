@@ -6,7 +6,7 @@ context:
   scaffold_script: stage.sh
 execution:
   prompt: "the padding on the pricing cards is off by a few px on mobile, can you fix the CSS"
-  max_turns: 15
+  max_turns: 8
   allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill]
 runs: 3
 graders:

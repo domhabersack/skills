@@ -1,0 +1,22 @@
+# A change that renames the test script flags CLAUDE.md as outdated.
+schema_version: "1.0"
+name: code-reviewer/output/outdated-claude-md
+tags: [code-reviewer, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:code-reviewer agent to review the test-script branch against main. There is no pull request and there are no earlier reviews. Reply with only its report, exactly as it returned it. Add nothing before or after it.'
+  max_turns: 8
+  allowed_tools: [Agent]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'code-reviewer'
+  - type: regex
+    name: mentions-claude-md
+    pattern: 'CLAUDE\.md'
+  - type: llm
+    name: flags-outdated-command
+    criteria: "The report flags that CLAUDE.md still says `npm test` although the branch renamed the script to test:unit, and proposes updating CLAUDE.md (or keeping a test script)."

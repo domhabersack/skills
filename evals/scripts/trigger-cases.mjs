@@ -29,6 +29,22 @@ const config = JSON.parse(
   readFileSync(join(evalsDir, skill, "queries.json"), "utf8"),
 );
 const arms = config.pointer ? ["plain", "pointer"] : ["plain"];
+// A skill that needs more tools than reading and editing, such as Agent for a
+// skill that runs subagents, lists them in extra_tools: a model that can't use
+// what the skill needs has no reason to load it.
+// A case is decided by the time the skill loads or the first change happens,
+// which is within the first few turns in nearly every run, so later turns
+// only cost usage. A skill whose work runs long after it loads, such as one
+// that starts subagents (their turns don't count toward max_turns), sets
+// timeout_seconds in queries.json to stop it soon after.
+const maxTurns = 8;
+const timeout = config.timeout_seconds
+  ? `\n  timeout_seconds: ${config.timeout_seconds}`
+  : "";
+const tools = [
+  ...["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill"],
+  ...(config.extra_tools ?? []),
+];
 
 // A change is an Edit, Write, MultiEdit or NotebookEdit call, or a Bash command
 // that changes files, history or a pull request. In the trace, the command is a
@@ -109,8 +125,8 @@ context:
   scaffold_script: stage.sh
 execution:
   prompt: ${JSON.stringify(query)}
-  max_turns: 15
-  allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill]
+  max_turns: ${maxTurns}${timeout}
+  allowed_tools: [${tools.join(", ")}]
 runs: 3
 graders:
 ${shouldTrigger ? graders.shouldTrigger : graders.nearMiss}
@@ -142,7 +158,9 @@ function removeGenerated(dir) {
     ? [dir]
     : readdirSync(dir).map((name) => join(dir, name));
   if (!caseDirs.every(generated)) {
-    console.error(`not removing ${dir}: it holds files this script didn't generate`);
+    console.error(
+      `not removing ${dir}: it holds files this script didn't generate`,
+    );
     process.exitCode = 1;
     return;
   }
