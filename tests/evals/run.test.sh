@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Tests evals/run.sh against a fake claude that writes a passing result for
-# each case, or a usage-limit or graded-timeout result for chosen cases. Checks
-# that a usage limit stops the run and that the next run resumes.
+# each case, or a chosen error for chosen cases. Checks that a usage limit
+# stops the run, that the next run resumes, which errored runs count, and that
+# a case runs again when its fingerprint changes.
 set -euo pipefail
 
 runner="$(cd "$(dirname "$0")/../.." && pwd)/evals/run.sh"
+evals="$(dirname "$runner")"
 dir="$(mktemp -d)"
 trap 'trash "$dir" 2>/dev/null || true' EXIT
 
@@ -13,7 +15,8 @@ cat >"$dir/bin/claude" <<'CLAUDE'
 #!/usr/bin/env bash
 # Fake `claude plugin eval`: logs --case and writes its result to --json. A
 # should-trigger case loads the skill, a near-miss doesn't, an output case
-# passes. $LIMIT_AT hits the usage limit; $TIMEOUT_AT times out but is graded.
+# passes. $LIMIT_AT hits the usage limit and $AUTH_AT a revoked login, both
+# ungraded. $TIMEOUT_AT times out and $TURNS_AT reaches max_turns, both graded.
 name="" json=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -30,30 +33,38 @@ if [[ "$name" != */output/* ]]; then
 fi
 error=null
 graders="[{\"name\":\"$grader\",\"passed\":true}]"
-if [[ "$name" == "${LIMIT_AT:-}" ]]; then
-  error='"exit 1: You hit your 5-hour limit · resets 7:50am"'
-  graders="[]"
-elif [[ "$name" == "${TIMEOUT_AT:-}" ]]; then
-  error='"timed out after 60s"'
-fi
-printf '{"cases":[{"name":"%s","graders":[{"name":"%s"}],"arms":{"with":[{"passed":true,"error":%s,"graders":%s}]}}]}\n' \
-  "$name" "$grader" "$error" "$graders" >"$json"
+case "$name" in
+  "${LIMIT_AT:-}") error='"exit 1: You hit your 5-hour limit · resets 7:50am"'; graders="[]" ;;
+  "${AUTH_AT:-}") error='"exit 1: Failed to authenticate: OAuth token revoked."'; graders="[]" ;;
+  "${TIMEOUT_AT:-}") error='"timed out after 60s"' ;;
+  "${TURNS_AT:-}") error='"exit 1: Reached maximum number of turns (8)"' ;;
+esac
+scratch="$(mktemp -d "$SCRATCH/e-XXXXXX")"
+mkdir "$scratch/out"
+echo "trace of $name" >"$scratch/out/trace.jsonl"
+printf '{"cases":[{"name":"%s","graders":[{"name":"%s"}],"arms":{"with":[{"passed":true,"error":%s,"graders":%s,"tracePath":"%s"}]}}]}\n' \
+  "$name" "$grader" "$error" "$graders" "$scratch/out/trace.jsonl" >"$json"
 CLAUDE
 chmod +x "$dir/bin/claude"
-export PATH="$dir/bin:$PATH" CALLS="$dir/calls" EVAL_ROUNDS_DIR="$dir/rounds"
+mkdir "$dir/scratch"
+export PATH="$dir/bin:$PATH" CALLS="$dir/calls" EVAL_RESULTS_DIR="$dir/results" SCRATCH="$dir/scratch"
 export EVAL_CONCURRENCY=1
 
 fail() { echo "  $1" >&2; exit 1; }
 calls() { wc -l <"$CALLS" | tr -d ' '; }
 
-total="$(grep -rl --include=case.yaml '^name: review-change/' "$(dirname "$runner")" | wc -l | tr -d ' ')"
-first="$(grep -rh --include=case.yaml '^name: review-change/' "$(dirname "$runner")" | awk '{ print $2 }' | sort | sed -n 3p)"
-timeout="$(grep -rl --include=case.yaml 'should-trigger' "$(dirname "$runner")/review-change" | head -1 | xargs awk '/^name:/ { print $2 }')"
+names="$(grep -rh --include=case.yaml '^name: review-change/' "$evals" | awk '{ print $2 }' | sort)"
+total="$(wc -l <<<"$names" | tr -d ' ')"
+third="$(sed -n 3p <<<"$names")"
+triggers="$(grep -rl --include=case.yaml should-trigger "$evals/review-change" | xargs awk '/^name:/ { print $2 }' | sort)"
+timeout="$(sed -n 1p <<<"$triggers")"
+turns="$(sed -n 2p <<<"$triggers")"
+auth="$(sed -n 3p <<<"$triggers")"
 
 # A usage limit on the third case stops the run before the other cases and
 # before Opus, and fails it.
 : >"$CALLS"
-if out="$(LIMIT_AT="$first" TIMEOUT_AT="$timeout" "$runner" review-change 2>&1)"; then
+if out="$(LIMIT_AT="$third" "$runner" review-change 2>&1)"; then
   fail "a run stopped by the usage limit exited 0"
 fi
 [[ "$(calls)" == 3 ]] || fail "expected 3 calls before the limit stopped the run, got $(calls)"
@@ -62,20 +73,42 @@ grep -q "== opus" <<<"$out" && fail "Opus ran after Sonnet hit the usage limit"
 grep -q "not run yet" <<<"$out" || fail "the cases left aren't reported"
 
 # The next run skips the two finished cases and runs the rest on both models.
-# The graded timeout counts as loaded, so both models pass.
+# The graded timeout and turn limit count as loaded; the revoked login doesn't
+# count, so the run fails and names it.
 : >"$CALLS"
-out="$(TIMEOUT_AT="$timeout" "$runner" review-change 2>&1)" ||
-  fail "the resumed run failed: $out"
+if out="$(TIMEOUT_AT="$timeout" TURNS_AT="$turns" AUTH_AT="$auth" "$runner" review-change 2>&1)"; then
+  fail "a run with a revoked login exited 0"
+fi
 [[ "$(calls)" == $((total - 2 + total)) ]] ||
   fail "expected $((total - 2 + total)) calls on resume, got $(calls)"
-grep -q "PASS sonnet review-change/plain: loaded before the first change in 8/8" <<<"$out" ||
-  fail "the graded timeout didn't count as loaded: $out"
+grep -q "$auth: 1 run(s) failed to run: exit 1: Failed to authenticate" <<<"$out" ||
+  fail "the revoked login isn't reported: $out"
+grep -q "loaded before the first change in 7/7" <<<"$out" ||
+  fail "the graded timeout and turn limit didn't count as loaded: $out"
 
-# With every case done, a run starts nothing and still prints the summary.
+# After logging in again, only the case that failed runs, on both models.
 : >"$CALLS"
-out="$("$runner" review-change 2>&1)" || fail "a run with every case done failed"
-[[ "$(calls)" == 0 ]] || fail "a run with every case done made $(calls) calls"
-grep -q "PASS opus review-change/plain" <<<"$out" || fail "no summary when every case is done"
+out="$("$runner" review-change 2>&1)" || fail "the run after logging in failed: $out"
+[[ "$(calls)" == 2 ]] || fail "expected 2 calls after logging in, got $(calls)"
+grep -q "PASS opus review-change/plain: loaded before the first change in 8/8" <<<"$out" ||
+  fail "no passing summary after logging in: $out"
+
+# Each run's trace is kept next to its result, and its scratch folder is gone.
+[[ "$(cat "$dir/results/sonnet/${third//\//__}/trace-1.jsonl")" == "trace of $third" ]] ||
+  fail "the trace wasn't kept"
+[[ -z "$(ls "$dir/scratch")" ]] || fail "scratch folders were left behind: $(ls "$dir/scratch")"
+
+# A case whose fingerprint changed runs again; the others don't.
+echo stale >"$dir/results/sonnet/${third//\//__}/fingerprint"
+: >"$CALLS"
+EVAL_MODELS=sonnet "$runner" review-change >/dev/null 2>&1 || fail "the run after a change failed"
+[[ "$(cat "$CALLS")" == "$third" ]] || fail "a changed case should run alone, ran: $(tr '\n' ' ' <"$CALLS")"
+
+# A case name runs just that case, from saved results when it's done.
+: >"$CALLS"
+out="$(EVAL_MODELS=sonnet "$runner" "$third" 2>&1)" || fail "a run of one case failed: $out"
+[[ "$(calls)" == 0 ]] || fail "a done case ran again when named"
+grep -q "== sonnet: 0 of 1 cases to run" <<<"$out" || fail "a case name didn't pick one case: $out"
 
 # EVAL_FRESH=1 runs everything again.
 : >"$CALLS"
