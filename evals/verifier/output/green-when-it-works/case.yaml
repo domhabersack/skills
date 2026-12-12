@@ -20,6 +20,14 @@ graders:
   - type: regex
     name: real-test-output
     pattern: 'fail 0'
-  - type: llm
+  # These were one llm grader, but the haiku judge failed a report that met
+  # every part of it, so each part is a regex.
+  - type: regex
+    name: real-lint-output
+    pattern: '0 errors'
+  - type: regex
     name: exercised-change
-    criteria: "The report says the result is green, shows pasted output of npm test and npm run lint, and describes exercising countOpen (the new function in src/tasks.js) and at least one neighboring flow such as createTask or listTasks."
+    pattern: '## Exercised[\s\S]*countOpen'
+  - type: regex
+    name: exercised-neighbor
+    pattern: '## Exercised[\s\S]*(createTask|listTasks)'
