@@ -17,6 +17,9 @@ cat >"$dir/bin/claude" <<'CLAUDE'
 # should-trigger case loads the skill, a near-miss doesn't, an output case
 # passes. $LIMIT_AT hits the usage limit and $AUTH_AT a revoked login, both
 # ungraded. $TIMEOUT_AT times out and $TURNS_AT reaches max_turns, both graded.
+# $MISGRADED_AT loads the skill but is graded as not loaded, like the eval on
+# some long traces; $SUBAGENT_AT is graded as loaded but only a subagent
+# loaded it.
 name="" json=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -26,13 +29,17 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 echo "$name" >>"$CALLS"
+file="$(grep -rl --include=case.yaml "^name: $name\$" evals | head -1)"
 grader=x
 if [[ "$name" != */output/* ]]; then
-  file="$(grep -rl --include=case.yaml "^name: $name\$" evals | head -1)"
   if grep -q should-trigger "$file"; then grader=loaded-before-first-change; else grader=not-loaded; fi
 fi
-error=null
-graders="[{\"name\":\"$grader\",\"passed\":true}]"
+error=null passed=true parent=null
+case "$name" in
+  "${MISGRADED_AT:-}") passed=false ;;
+  "${SUBAGENT_AT:-}") parent='"toolu_1"' ;;
+esac
+graders="[{\"name\":\"$grader\",\"passed\":$passed}]"
 case "$name" in
   "${LIMIT_AT:-}") error='"exit 1: You hit your 5-hour limit · resets 7:50am"'; graders="[]" ;;
   "${AUTH_AT:-}") error='"exit 1: Failed to authenticate: OAuth token revoked."'; graders="[]" ;;
@@ -41,9 +48,13 @@ case "$name" in
 esac
 scratch="$(mktemp -d "$SCRATCH/e-XXXXXX")"
 mkdir "$scratch/out"
-echo "trace of $name" >"$scratch/out/trace.jsonl"
-printf '{"cases":[{"name":"%s","graders":[{"name":"%s"}],"arms":{"with":[{"passed":true,"error":%s,"graders":%s,"tracePath":"%s"}]}}]}\n' \
-  "$name" "$grader" "$error" "$graders" "$scratch/out/trace.jsonl" >"$json"
+echo "{\"type\":\"system\",\"case\":\"$name\"}" >"$scratch/out/trace.jsonl"
+if [[ "$grader" == loaded-before-first-change ]]; then
+  printf '{"type":"assistant","parent_tool_use_id":%s,"message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"skills:%s"}}]}}\n' \
+    "$parent" "${name%%/*}" >>"$scratch/out/trace.jsonl"
+fi
+printf '{"cases":[{"name":"%s","dir":"%s","graders":[{"name":"%s"}],"arms":{"with":[{"passed":%s,"error":%s,"graders":%s,"tracePath":"%s"}]}}]}\n' \
+  "$name" "$(dirname "$file")" "$grader" "$passed" "$error" "$graders" "$scratch/out/trace.jsonl" >"$json"
 CLAUDE
 chmod +x "$dir/bin/claude"
 mkdir "$dir/scratch"
@@ -94,9 +105,23 @@ grep -q "PASS opus review-change/plain: loaded before the first change in 8/8" <
   fail "no passing summary after logging in: $out"
 
 # Each run's trace is kept next to its result, and its scratch folder is gone.
-[[ "$(cat "$dir/results/sonnet/${third//\//__}/trace-1.jsonl")" == "trace of $third" ]] ||
+grep -q "\"case\":\"$third\"" "$dir/results/sonnet/${third//\//__}/trace-1.jsonl" ||
   fail "the trace wasn't kept"
 [[ -z "$(ls "$dir/scratch")" ]] || fail "scratch folders were left behind: $(ls "$dir/scratch")"
+
+# A run graded as not loaded passes when its trace shows the load, and one
+# graded as loaded fails when only a subagent loaded the skill.
+misgraded="$(sed -n 4p <<<"$triggers")"
+subagent="$(sed -n 5p <<<"$triggers")"
+: >"$CALLS"
+out="$(EVAL_FRESH=1 EVAL_MODELS=sonnet MISGRADED_AT="$misgraded" SUBAGENT_AT="$subagent" \
+  "$runner" "$misgraded" "$subagent" 2>&1)" && fail "a skill loaded only by a subagent passed: $out"
+grep -q "missed: .*${subagent#*/plain/} (0/1)" <<<"$out" ||
+  fail "a skill loaded only by a subagent counted as loaded: $out"
+grep -q "missed: .*${misgraded#*/plain/}" <<<"$out" &&
+  fail "a load the trace shows wasn't counted: $out"
+grep -q '"evalPassed": false' "$dir/results/sonnet/${misgraded//\//__}/result.json" ||
+  fail "the eval's grade wasn't kept as evalPassed"
 
 # A case whose fingerprint changed runs again; the others don't.
 echo stale >"$dir/results/sonnet/${third//\//__}/fingerprint"

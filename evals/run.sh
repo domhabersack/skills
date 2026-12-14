@@ -73,6 +73,9 @@ keep_traces() {
     for (const c of r.cases ?? []) for (const x of c.arms?.with ?? []) console.log(x.tracePath ?? "")' "$dir/result.json")
 }
 
+# regrade.mjs then grades trigger cases again from those traces, since the
+# eval misses some loads in long traces.
+#
 # One `claude plugin eval` per case, so each result is saved as soon as the
 # case finishes. Cases stage a fixture repo with their own scaffold script and
 # need Bash, Edit and Write to make changes. --threshold 0 leaves pass or fail
@@ -99,6 +102,7 @@ run_case() {
     --json "$dir/result.json" </dev/null >"$dir/log.txt" 2>&1 || true
   echo "$fingerprint" >"$dir/fingerprint"
   keep_traces "$dir"
+  [[ -s "$dir/result.json" ]] && node evals/scripts/regrade.mjs "$dir/result.json"
   local status
   status="$(node evals/scripts/case-status.mjs "$dir/result.json")"
   case "$status" in
