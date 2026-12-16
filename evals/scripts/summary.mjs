@@ -19,7 +19,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { counts } from "./runs.mjs";
+import { counts, failure } from "./runs.mjs";
 
 const evalsDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values, positionals } = parseArgs({
@@ -82,7 +82,7 @@ for (const positional of positionals) {
     const runs = evalCase.arms.with.filter(counts);
     if (errors.length > 0) {
       console.error(
-        `${label} ${evalCase.name}: ${errors.length} run(s) failed to run: ${errors[0].error}`,
+        `${label} ${evalCase.name}: ${errors.length} run(s) failed to run: ${failure(errors[0])}`,
       );
       fail();
     }

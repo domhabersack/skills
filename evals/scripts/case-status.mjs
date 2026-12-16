@@ -9,7 +9,7 @@
 //   retry      no result, or a run that doesn't count for another reason
 
 import { readFileSync } from "node:fs";
-import { counts, hitUsageLimit } from "./runs.mjs";
+import { counts, failure, hitUsageLimit } from "./runs.mjs";
 
 let result;
 try {
@@ -21,6 +21,6 @@ try {
 
 const runs = result.cases.flatMap((evalCase) => evalCase.arms.with);
 const limited = runs.find(hitUsageLimit);
-if (limited) console.log(`limit ${limited.error}`);
+if (limited) console.log(`limit ${failure(limited)}`);
 else if (runs.length > 0 && runs.every(counts)) console.log("done");
 else console.log("retry");

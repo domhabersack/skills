@@ -19,7 +19,7 @@ cat >"$dir/bin/claude" <<'CLAUDE'
 # ungraded. $TIMEOUT_AT times out and $TURNS_AT reaches max_turns, both graded.
 # $MISGRADED_AT loads the skill but is graded as not loaded, like the eval on
 # some long traces; $SUBAGENT_AT is graded as loaded but only a subagent
-# loaded it.
+# loaded it. $JUDGE_LIMIT_AT runs, but its llm judge hits the usage limit.
 name="" json=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -45,6 +45,10 @@ case "$name" in
   "${AUTH_AT:-}") error='"exit 1: Failed to authenticate: OAuth token revoked."'; graders="[]" ;;
   "${TIMEOUT_AT:-}") error='"timed out after 60s"' ;;
   "${TURNS_AT:-}") error='"exit 1: Reached maximum number of turns (8)"' ;;
+  "${JUDGE_LIMIT_AT:-}")
+    passed=false
+    graders="[{\"name\":\"$grader\",\"passed\":true},{\"name\":\"judged\",\"passed\":false,\"explanation\":\"grader threw: judge call failed: You've hit your 5-hour limit · resets 9am\"}]"
+    ;;
 esac
 scratch="$(mktemp -d "$SCRATCH/e-XXXXXX")"
 mkdir "$scratch/out"
@@ -139,6 +143,18 @@ grep -q "== sonnet: 0 of 1 cases to run" <<<"$out" || fail "a case name didn't p
 : >"$CALLS"
 EVAL_FRESH=1 EVAL_MODELS=sonnet "$runner" review-change >/dev/null 2>&1 || fail "the fresh run failed"
 [[ "$(calls)" == "$total" ]] || fail "EVAL_FRESH=1 made $(calls) calls, expected $total"
+
+# A judge that hits the usage limit stops the run like any other limit, and
+# its case runs again next time.
+output="$(grep -rh --include=case.yaml '^name: review-change/output/' "$evals" | awk '{ print $2 }' | sort | head -1)"
+: >"$CALLS"
+out="$(EVAL_MODELS=sonnet JUDGE_LIMIT_AT="$output" EVAL_FRESH=1 "$runner" "$output" 2>&1)" &&
+  fail "a run whose judge hit the usage limit exited 0"
+grep -q "$output: 1 run(s) failed to run: grader threw: judge call failed" <<<"$out" ||
+  fail "a run whose judge hit the usage limit was graded: $out"
+: >"$CALLS"
+EVAL_MODELS=sonnet "$runner" "$output" >/dev/null 2>&1 || fail "the run after the judge's limit failed"
+[[ "$(calls)" == 1 ]] || fail "the case whose judge hit the limit didn't run again"
 
 # A name with no cases fails without running anything.
 : >"$CALLS"
