@@ -5,7 +5,7 @@ set -euo pipefail
 
 script="$(cd "$(dirname "$0")/../.." && pwd)/skills/review-change/scripts/check-standards.sh"
 dir="$(mktemp -d)"
-trap 'trash "$dir" 2>/dev/null || true' EXIT
+trap 'rm -rf "$dir"' EXIT
 
 fail() { echo "  $1" >&2; exit 1; }
 
@@ -166,6 +166,12 @@ $ npm test
 EOF
 )" main
 
+name=crlf-body
+repo $name
+commit "feat: add csv export"
+printf 'Lets people export their tasks.\r\n\r\n## Changes\r\n\r\n- Adds an export button\r\n\r\n## Verification\r\n\r\n$ npm test\r\n' >"$dir/crlf.md"
+expect_pass --body "$dir/crlf.md" main
+
 name=empty-section
 repo $name
 commit "feat: add csv export"
@@ -219,7 +225,34 @@ git switch -q -C change
 commit "feat: add csv export"
 expect_pass main
 
+name=moved-range-ignored
+repo $name
+git switch -q main
+printf '{\n  "name": "app",\n  "dependencies": {\n    "next": "^15.0.3"\n  }\n}\n' >package.json
+git add package.json
+git commit -q -m "chore: old range"
+git switch -q -C change
+mkdir -p apps/web
+git mv package.json apps/web/package.json
+git commit -q -m "refactor: move the app into apps/web"
+expect_pass main
+
+name=deleted-manifest
+repo $name
+git rm -q package.json
+git commit -q -m "build: drop the manifest"
+expect_pass main
+
 # Usage
 name=usage
 check
 [[ "$code" == 2 ]] || fail "$name: no base should exit 2, got $code: $out"
+
+name=unknown-ref
+repo $name
+commit "Added CSV export"
+check mian
+[[ "$code" == 2 ]] || fail "$name: an unknown base should exit 2, got $code: $out"
+grep -q mian <<<"$out" || fail "$name: the unknown ref isn't named: $out"
+check main nope
+[[ "$code" == 2 ]] || fail "$name: an unknown head should exit 2, got $code: $out"

@@ -8,7 +8,7 @@
 #   --body      the PR description; without it, the description and the Refs
 #               footer aren't checked
 #   GIT         the git binary to use (default: git)
-# Exit codes: 0 no violations, 1 violations, 2 usage error.
+# Exit codes: 0 no violations, 1 violations, 2 usage error or unknown commit.
 set -euo pipefail
 
 # GIT names another git binary, for machines where the default one can't run.
@@ -25,6 +25,20 @@ if [[ $# -lt 1 ]]; then
 fi
 base="$1"
 head="${2:-HEAD}"
+# The checks below read git through process substitutions, whose failures
+# don't stop the script, so an unknown ref would pass with nothing checked.
+for ref in "$base" "$head"; do
+  if ! git rev-parse -q --verify "$ref^{commit}" >/dev/null; then
+    echo "check-standards: unknown commit: $ref" >&2
+    exit 2
+  fi
+done
+
+# GitHub returns descriptions written in its web editor with CRLF line endings.
+description=""
+if [[ -n "$body" ]]; then
+  description="$(tr -d '\r' <"$body")"
+fi
 
 violations=0
 violation() {
@@ -38,7 +52,7 @@ issues=()
 if [[ -n "$body" ]]; then
   while IFS= read -r issue; do
     issues+=("$issue")
-  done < <(grep -oiE '\b(closes|fixes|resolves|refs):? #[0-9]+' "$body" | grep -oE '[0-9]+$' | sort -u)
+  done < <(grep -oiE '\b(closes|fixes|resolves|refs):? #[0-9]+' <<<"$description" | grep -oE '[0-9]+$' | sort -u)
 fi
 
 # Commits
@@ -73,13 +87,13 @@ done < <(git rev-list --no-merges --reverse "$base..$head")
 
 # PR description
 if [[ -n "$body" ]]; then
-  summary="$(awk '/^## /{exit} {print}' "$body" |
+  summary="$(awk '/^## /{exit} {print}' <<<"$description" |
     grep -viE '^\s*$|^(closes|fixes|resolves|refs):? #[0-9]+|^intent, spec, and plan:' || true)"
   if [[ -z "$summary" ]]; then
     violation "description: no summary of why the change exists before the first section"
   fi
   for section in Changes Verification; do
-    if ! grep -qx "## $section" "$body"; then
+    if ! grep -qx "## $section" <<<"$description"; then
       violation "description: missing the ## $section section"
     fi
   done
@@ -92,18 +106,20 @@ if [[ -n "$body" ]]; then
     /^## / { check(); name = substr($0, 4); content = ""; next }
     name != "" && $0 !~ /^[[:space:]]*$/ { gsub(/^[-*][[:space:]]*|[[:space:]]+$/, ""); content = content ? content " " $0 : $0 }
     END { check() }
-  ' "$body")
+  ' <<<"$description")
 fi
 
 # Exact version pins in changed package.json files. Peer dependencies are left
 # alone, since they are ranges by design.
 exact='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
-while IFS= read -r manifest; do
+# A moved manifest is compared with its old path, and a deleted one is skipped.
+while IFS=$'\t' read -r status old manifest; do
+  [[ "$status" == R* ]] || manifest="$old"
   if ! command -v jq >/dev/null; then
     echo "check-standards: jq not found, so $manifest isn't checked for exact pins" >&2
     continue
   fi
-  before="$(git show "$base:$manifest" 2>/dev/null || echo '{}')"
+  before="$(git show "$base:$old" 2>/dev/null || echo '{}')"
   after="$(git show "$head:$manifest")"
   while IFS=$'\t' read -r name version; do
     pinned="$version"
@@ -119,6 +135,6 @@ while IFS= read -r manifest; do
     | ($after[$section] // {}) | to_entries[]
     | select(.value != ($before[$section] // {})[.key])
     | "\(.key)\t\(.value)"')
-done < <(git diff --name-only "$base" "$head" -- package.json '**/package.json')
+done < <(git diff --name-status -M --diff-filter=d "$base" "$head" -- package.json '**/package.json')
 
 [[ "$violations" -eq 0 ]] || exit 1
