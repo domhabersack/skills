@@ -58,23 +58,24 @@ fi
 
 # --keep-temp leaves each run's scratch folder behind, since its trace is the
 # only record of what the model did. Copy the traces next to the result as
-# trace-1.jsonl, trace-2.jsonl, ... and move the scratch folders to the trash.
+# trace-1.jsonl, trace-2.jsonl, ... and remove the scratch folders.
 keep_traces() {
   local dir="$1" i=0 trace
-  trash "$dir"/trace-*.jsonl 2>/dev/null || true
+  rm -f "$dir"/trace-*.jsonl
   [[ -s "$dir/result.json" ]] || return 0
   while IFS= read -r trace; do
     i=$((i + 1))
     [[ -f "$trace" ]] && cp "$trace" "$dir/trace-$i.jsonl"
     case "$trace" in
-      */e-*/out/trace.jsonl) trash "${trace%/out/trace.jsonl}" 2>/dev/null || true ;;
+      */e-*/out/trace.jsonl) rm -rf "${trace%/out/trace.jsonl}" ;;
     esac
   done < <(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
     for (const c of r.cases ?? []) for (const x of c.arms?.with ?? []) console.log(x.tracePath ?? "")' "$dir/result.json")
 }
 
 # regrade.mjs then grades trigger cases again from those traces, since the
-# eval misses some loads in long traces.
+# eval misses some loads in long traces. It also runs over the saved results at
+# the start of each model's run, so a change to its rules needs no new runs.
 #
 # One `claude plugin eval` per case, so each result is saved as soon as the
 # case finishes. Cases stage a fixture repo with their own scaffold script and
@@ -123,6 +124,7 @@ for model in "${models[@]}"; do
   export model
   mkdir -p "$results_dir/$model"
   rm -f "$results_dir/$model/.limit"
+  find "$results_dir/$model" -name result.json -size +0 -exec node evals/scripts/regrade.mjs {} +
   todo=()
   for i in "${!cases[@]}"; do
     dir="$results_dir/$model/${cases[$i]//\//__}"

@@ -5,7 +5,7 @@ set -euo pipefail
 
 script="$(cd "$(dirname "$0")/../.." && pwd)/skills/adopt-ai-sdlc/scripts/labels.sh"
 dir="$(mktemp -d)"
-trap 'trash "$dir" 2>/dev/null || true' EXIT
+trap 'rm -rf "$dir"' EXIT
 
 mkdir "$dir/bin"
 cat >"$dir/bin/gh" <<'GH'

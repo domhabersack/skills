@@ -12,7 +12,10 @@ set -euo pipefail
 seed="$(cd "$(dirname "$0")" && pwd)/seeds/$1"
 
 git switch -q -c "$(cat "$seed/branch")"
-for step in "$seed"/[0-9]*/; do
+# Steps go 1, 2, 3, ..., so step 10 comes after step 9, as a glob wouldn't.
+for ((n = 1; ; n++)); do
+  step="$seed/$n"
+  [[ -d "$step" ]] || break
   if [[ -f "$step/remove" ]]; then
     xargs git rm -q -- <"$step/remove"
   fi

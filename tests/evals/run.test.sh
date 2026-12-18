@@ -8,7 +8,7 @@ set -euo pipefail
 runner="$(cd "$(dirname "$0")/../.." && pwd)/evals/run.sh"
 evals="$(dirname "$runner")"
 dir="$(mktemp -d)"
-trap 'trash "$dir" 2>/dev/null || true' EXIT
+trap 'rm -rf "$dir"' EXIT
 
 mkdir "$dir/bin"
 cat >"$dir/bin/claude" <<'CLAUDE'
@@ -18,8 +18,8 @@ cat >"$dir/bin/claude" <<'CLAUDE'
 # passes. $LIMIT_AT hits the usage limit and $AUTH_AT a revoked login, both
 # ungraded. $TIMEOUT_AT times out and $TURNS_AT reaches max_turns, both graded.
 # $MISGRADED_AT loads the skill but is graded as not loaded, like the eval on
-# some long traces; $SUBAGENT_AT is graded as loaded but only a subagent
-# loaded it. $JUDGE_LIMIT_AT runs, but its llm judge hits the usage limit.
+# some long traces; $SUBAGENT_AT has only a subagent load the skill, which the
+# eval grades as a load, in a should-trigger case and a near-miss alike. $JUDGE_LIMIT_AT runs, but its llm judge hits the usage limit.
 name="" json=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -37,7 +37,10 @@ fi
 error=null passed=true parent=null
 case "$name" in
   "${MISGRADED_AT:-}") passed=false ;;
-  "${SUBAGENT_AT:-}") parent='"toolu_1"' ;;
+  "${SUBAGENT_AT:-}")
+    parent='"toolu_1"'
+    if [[ "$grader" == not-loaded ]]; then passed=false; fi
+    ;;
 esac
 graders="[{\"name\":\"$grader\",\"passed\":$passed}]"
 case "$name" in
@@ -53,7 +56,7 @@ esac
 scratch="$(mktemp -d "$SCRATCH/e-XXXXXX")"
 mkdir "$scratch/out"
 echo "{\"type\":\"system\",\"case\":\"$name\"}" >"$scratch/out/trace.jsonl"
-if [[ "$grader" == loaded-before-first-change ]]; then
+if [[ "$grader" == loaded-before-first-change || "$name" == "${SUBAGENT_AT:-}" ]]; then
   printf '{"type":"assistant","parent_tool_use_id":%s,"message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"skills:%s"}}]}}\n' \
     "$parent" "${name%%/*}" >>"$scratch/out/trace.jsonl"
 fi
@@ -126,6 +129,24 @@ grep -q "missed: .*${misgraded#*/plain/}" <<<"$out" &&
   fail "a load the trace shows wasn't counted: $out"
 grep -q '"evalPassed": false' "$dir/results/sonnet/${misgraded//\//__}/result.json" ||
   fail "the eval's grade wasn't kept as evalPassed"
+
+# A near-miss where only a subagent loaded the skill isn't a false load either.
+nearmiss="$(grep -rl --include=case.yaml near-miss "$evals/review-change" | head -1 | xargs awk '/^name:/ { print $2 }')"
+: >"$CALLS"
+out="$(EVAL_FRESH=1 EVAL_MODELS=sonnet SUBAGENT_AT="$nearmiss" "$runner" "$nearmiss" 2>&1)" ||
+  fail "a near-miss loaded only by a subagent failed: $out"
+grep -q "loaded in 0/1 near-misses" <<<"$out" ||
+  fail "a near-miss loaded only by a subagent counted as loaded: $out"
+
+# Saved results are graded again on each run, without running their cases.
+saved="$dir/results/sonnet/${misgraded//\//__}/result.json"
+node -e 'const fs = require("fs"), r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  const g = r.cases[0].arms.with[0].graders[0]; g.passed = false; delete g.evalPassed;
+  r.cases[0].arms.with[0].passed = false; fs.writeFileSync(process.argv[1], JSON.stringify(r));' "$saved"
+: >"$CALLS"
+out="$(EVAL_MODELS=sonnet "$runner" "$misgraded" 2>&1)" || fail "a saved result wasn't graded again: $out"
+[[ "$(calls)" == 0 ]] || fail "a saved result ran again instead of being graded again"
+grep -q '"evalPassed": false' "$saved" || fail "the saved result's grade wasn't kept as evalPassed"
 
 # A case whose fingerprint changed runs again; the others don't.
 echo stale >"$dir/results/sonnet/${third//\//__}/fingerprint"
