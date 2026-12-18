@@ -58,7 +58,8 @@ fi
 
 # --keep-temp leaves each run's scratch folder behind, since its trace is the
 # only record of what the model did. Copy the traces next to the result as
-# trace-1.jsonl, trace-2.jsonl, ... and remove the scratch folders.
+# trace-1.jsonl, trace-2.jsonl, ... and remove the scratch folders. The eval
+# leaves parts of them read-only, so they are made writable first.
 keep_traces() {
   local dir="$1" i=0 trace
   rm -f "$dir"/trace-*.jsonl
@@ -67,7 +68,10 @@ keep_traces() {
     i=$((i + 1))
     [[ -f "$trace" ]] && cp "$trace" "$dir/trace-$i.jsonl"
     case "$trace" in
-      */e-*/out/trace.jsonl) rm -rf "${trace%/out/trace.jsonl}" ;;
+      */e-*/out/trace.jsonl)
+        chmod -R u+rwx "${trace%/out/trace.jsonl}"
+        rm -rf "${trace%/out/trace.jsonl}"
+        ;;
     esac
   done < <(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
     for (const c of r.cases ?? []) for (const x of c.arms?.with ?? []) console.log(x.tracePath ?? "")' "$dir/result.json")

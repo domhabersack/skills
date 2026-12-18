@@ -8,7 +8,8 @@ set -euo pipefail
 runner="$(cd "$(dirname "$0")/../.." && pwd)/evals/run.sh"
 evals="$(dirname "$runner")"
 dir="$(mktemp -d)"
-trap 'rm -rf "$dir"' EXIT
+# The fake eval's scratch folders are read-only, like the real eval's.
+trap 'chmod -R u+rwx "$dir" 2>/dev/null; rm -rf "$dir"' EXIT
 
 mkdir "$dir/bin"
 cat >"$dir/bin/claude" <<'CLAUDE'
@@ -62,6 +63,11 @@ if [[ "$grader" == loaded-before-first-change || "$name" == "${SUBAGENT_AT:-}" ]
 fi
 printf '{"cases":[{"name":"%s","dir":"%s","graders":[{"name":"%s"}],"arms":{"with":[{"passed":%s,"error":%s,"graders":%s,"tracePath":"%s"}]}}]}\n' \
   "$name" "$(dirname "$file")" "$grader" "$passed" "$error" "$graders" "$scratch/out/trace.jsonl" >"$json"
+# Like the real eval, leave the scratch folder read-only with a sealed folder.
+mkdir -p "$scratch/sealed/home"
+touch "$scratch/sealed/home/file"
+chmod 000 "$scratch/sealed"
+chmod 500 "$scratch"
 CLAUDE
 chmod +x "$dir/bin/claude"
 mkdir "$dir/scratch"
@@ -115,6 +121,7 @@ grep -q "PASS opus review-change/plain: loaded before the first change in 8/8" <
 grep -q "\"case\":\"$third\"" "$dir/results/sonnet/${third//\//__}/trace-1.jsonl" ||
   fail "the trace wasn't kept"
 [[ -z "$(ls "$dir/scratch")" ]] || fail "scratch folders were left behind: $(ls "$dir/scratch")"
+grep -q "Permission denied" <<<"$out" && fail "removing a scratch folder printed errors: $out"
 
 # A run graded as not loaded passes when its trace shows the load, and one
 # graded as loaded fails when only a subagent loaded the skill.
