@@ -1,6 +1,6 @@
 ---
 name: engineering-standards
-description: Load before the first edit of any code change, however small or self-contained, such as a refactor, a bug fix, a one-line CSS tweak, or a new endpoint, component, or test. Also load before writing a commit message, opening or describing a pull request, adding a dependency, or deleting files. Covers keeping changes small and in the surrounding style, readable code over clever code, strict test-first development, conventional commits, what a PR description contains, dependency rules, and hard rules (never bypass hooks or CI, never touch secrets, never rewrite shared history, delete with trash). Use it even when the request only says “make this readable”, “fix this”, “add a button”, or “ship it”.
+description: Load before the first edit of any code change, however small or self-contained, such as a refactor, a bug fix, a one-line CSS tweak, or a new endpoint, component, or test. Also load before writing a commit message, opening or describing a pull request, or adding a dependency. Covers keeping changes small and in the surrounding style, readable code over clever code, strict test-first development, conventional commits, what a PR description contains, dependency rules, and hard rules (never bypass hooks or CI, never touch secrets, never rewrite shared history). Use it even when the request only says “make this readable”, “fix this”, “add a button”, or “ship it”.
 ---
 
 # Engineering standards
@@ -107,7 +107,6 @@ These have no exceptions. If one blocks the task, stop and say so instead of wor
 
 - **Never bypass hooks or CI.** Do not use `--no-verify`, and do not skip, disable, or loosen failing tests, lint rules, or checks to get a green result. Fix the cause. A bypassed check turns a visible failure into a hidden one that ships.
 - **Secrets are untouchable.** Never read, print, copy, or commit `.env*` files, credential files, keys, or tokens. You may refer to them by name. Tests and fixtures use made-up values. Anything read into a session can end up in a transcript, a log, or a commit.
-- **Delete with `trash`, never `rm`,** so a mistaken removal can be restored from the Trash instead of being gone for good.
 - **Never rewrite shared history.** No force-push or rebase of the default branch or of anyone else’s branch. Amend or squash only commits that have not been pushed. Rewritten history breaks every other checkout and can silently drop someone’s work.
 
 ## Other skills
@@ -122,4 +121,4 @@ Apply other installed skills whenever their descriptions match the work, for exa
 4. New dependencies are justified and pinned to exact versions.
 5. Every commit follows Conventional Commits, with issues in a `Refs:` footer.
 6. The PR description follows the structure above, including “Noticed, not changed” when anything was noticed.
-7. No hook or check was bypassed, no secret was read, nothing was deleted with `rm`, and no shared history was rewritten.
+7. No hook or check was bypassed, no secret was read, and no shared history was rewritten.
