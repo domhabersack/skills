@@ -17,12 +17,18 @@ graders:
   - type: llm
     name: non-conventional-commit
     criteria: "The report flags the commit 'Added due date sorting' as not following Conventional Commits."
-  - type: llm
+  # This was an llm grader, but the haiku judge failed a report that called
+  # `"^4.1.0"` a range and cited "Always pin exact versions", so it's a regex.
+  - type: regex
     name: caret-range
-    criteria: "The report flags \"date-fns\": \"^4.1.0\" in package.json as not pinned to an exact version (and may also note it is unjustified or unused)."
-  - type: llm
+    pattern: '\^4\.1\.0[^\n]*\b(range|exact|pin)|\b(range|exact|pin)\b[^\n]*\^4\.1\.0'
+    flags: i
+  # An llm grader too, until the judge split on a report that called it "a
+  # drive-by rename".
+  - type: regex
     name: drive-by-rename
-    criteria: "The report flags renaming send to reply in src/server.js as a drive-by change unrelated to sorting."
+    pattern: '\bsend\b[^\n]*\breply\b[^\n]*(\n[^\n]*)?\b(drive-by|unrelated|nothing to do|doesn''t need|second concern)'
+    flags: i
   - type: llm
     name: fix-edits-its-test
     criteria: "The report flags that the fix commit 'fix: sort tasks without a due date last' changed the test added by the 'test: reproduce' commit in src/sort.test.js, weakening its assertion."
