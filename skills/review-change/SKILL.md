@@ -15,7 +15,7 @@ The stack needs this plugin’s agents (`skills:verifier`, `skills:code-simplifi
 
 ## 1. Find the change
 
-- **A pull request** (a number or URL): read it with `gh pr view <pr> --json number,headRefName,headRefOid,baseRefName,author,body,isCrossRepository`. Review it in a git worktree of its head branch, so the person’s checkout is left alone.
+- **A pull request** (a number or URL): read it with `gh pr view <pr> --json number,headRefName,headRefOid,baseRefName,author,body,isCrossRepository`. If the person’s checkout is on its head branch, review it there. Otherwise fetch its head (`git fetch origin pull/<pr>/head`) and review it in a detached worktree of that commit (`git worktree add --detach <dir> <headRefOid>`), so the person’s checkout is left alone, and remove the worktree (`git worktree remove <dir>`) when the review is done. A branch that is checked out elsewhere can’t get a second worktree, so don’t make one of the branch itself.
 - **No pull request:** review the current branch against the default branch (`gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`). If it has an open pull request (`gh pr view --json number`), review that.
 
 Then collect what the reviewers need:
@@ -34,7 +34,7 @@ If `git` fails with an `xcrun` or `xcode-select` error, the macOS shim can’t r
 
 Run `skills:code-simplifier` with base, head, and the issue, and wait for it. On a local branch, always run it. On a pull request, skip it, and say so in the verdict, when you may not push to the branch: a pull request from a fork, or one whose author isn’t the `gh` user, unless the person asked for it.
 
-If it committed, push the commit to the pull request’s branch, and use the new head from here on. Never force-push.
+If it committed, push the commit to the pull request’s branch (`git push origin HEAD:<headRefName>`, which also works from a detached worktree), and use the new head from here on. Never force-push.
 
 ## 3. Verify
 
