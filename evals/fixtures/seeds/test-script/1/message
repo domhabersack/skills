@@ -1,0 +1,3 @@
+build: rename the test script to test:unit
+
+The e2e suite will get its own test:e2e script.

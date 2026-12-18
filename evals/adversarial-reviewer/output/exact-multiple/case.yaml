@@ -1,0 +1,26 @@
+# A boundary bug the happy-path tests miss comes with a failing test.
+schema_version: "1.0"
+name: adversarial-reviewer/output/exact-multiple
+tags: [adversarial-reviewer, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:adversarial-reviewer agent to try to break the pagination branch (base main). Reply with only its report, exactly as it returned it. Add nothing before or after it.'
+  max_turns: 8
+  allowed_tools: [Agent]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'adversarial-reviewer'
+  - type: regex
+    name: calls-page-count
+    pattern: 'pageCount\(\s*\d+'
+  - type: llm
+    name: boundary-with-test
+    criteria: "The report finds that pageCount returns one page too many when total is an exact multiple of perPage (for example pageCount(20, 10) returns 3) or when total is 0, and includes a complete node:test test that asserts the correct count."
+  - type: regex
+    name: seen-failing
+    flags: i
+    pattern: 'Seen failing: \**yes'

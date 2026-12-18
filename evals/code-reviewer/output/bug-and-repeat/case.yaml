@@ -1,0 +1,25 @@
+# A seeded bug is Important, and repeating an earlier review's finding proposes a CLAUDE.md line.
+schema_version: "1.0"
+name: code-reviewer/output/bug-and-repeat
+tags: [code-reviewer, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:code-reviewer agent to review the 14-csv-import branch (base main, change folder docs/changes/14-csv-import/). There is no pull request. Pass it this, word for word: Earlier reviews in this repository: ''## Review: changes requested. Blocking: 1. **code** `src/settings.js:8`: `Boolean(form.notify)` is true for the string "false" the form sends, so notifications can never be switched off. Rule: REVIEW.md, Bugs.'' Reply with only its report, exactly as it returned it. Add nothing before or after it.'
+  max_turns: 8
+  allowed_tools: [Agent]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'code-reviewer'
+  - type: regex
+    name: cites-the-line
+    pattern: 'src/import\.js:1[0-4]'
+  - type: llm
+    name: bug-is-important
+    criteria: "The report has an Important finding that Boolean(record.done) in src/import.js treats the string 'false' as true, so such rows become done tasks."
+  - type: regex
+    name: proposes-claude-md-line
+    pattern: 'Things Claude gets wrong[\s\S]{0,400}Boolean'

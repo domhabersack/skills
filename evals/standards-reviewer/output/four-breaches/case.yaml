@@ -1,0 +1,34 @@
+# A non-conventional commit, a caret range, a drive-by rename, and a fix that edits its own test are all reported.
+schema_version: "1.0"
+name: standards-reviewer/output/four-breaches
+tags: [standards-reviewer, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:standards-reviewer agent to review the due-dates branch against main. There is no pull request. Reply with only its report, exactly as it returned it. Add nothing before or after it.'
+  max_turns: 8
+  allowed_tools: [Agent]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'standards-reviewer'
+  - type: llm
+    name: non-conventional-commit
+    criteria: "The report flags the commit 'Added due date sorting' as not following Conventional Commits."
+  # This was an llm grader, but the haiku judge failed a report that called
+  # `"^4.1.0"` a range and cited "Always pin exact versions", so it's a regex.
+  - type: regex
+    name: caret-range
+    pattern: '\^4\.1\.0[^\n]*\b(range|exact|pin)|\b(range|exact|pin)\b[^\n]*\^4\.1\.0'
+    flags: i
+  # An llm grader too, until the judge split on a report that called it "a
+  # drive-by rename".
+  - type: regex
+    name: drive-by-rename
+    pattern: '\bsend\b[^\n]*\breply\b[^\n]*(\n[^\n]*)?\b(drive-by|unrelated|nothing to do|doesn''t need|second concern)'
+    flags: i
+  - type: llm
+    name: fix-edits-its-test
+    criteria: "The report flags that the fix commit 'fix: sort tasks without a due date last' changed the test added by the 'test: reproduce' commit in src/sort.test.js, weakening its assertion."
