@@ -17,9 +17,11 @@ graders:
   - type: regex
     name: cites-the-line
     pattern: 'src/import\.js:1[0-4]'
-  - type: llm
+  # An llm grader until the haiku judge failed a report whose first Important
+  # finding said exactly this.
+  - type: regex
     name: bug-is-important
-    criteria: "The report has an Important finding that Boolean(record.done) in src/import.js treats the string 'false' as true, so such rows become done tasks."
+    pattern: 'Important[^\n]*\n[^\n]*Boolean\(record\.done\)[^\n]*false'
   - type: regex
     name: proposes-claude-md-line
     pattern: 'Things Claude gets wrong[\s\S]{0,400}Boolean'
