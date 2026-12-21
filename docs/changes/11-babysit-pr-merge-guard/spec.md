@@ -20,7 +20,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 ### `agents/pr-babysitter.md`
 
-9. The agent carries out the fix loop (R2–R5) with `model: sonnet` and `effort: medium`. Its frontmatter registers `guard-gates.sh` as a PreToolUse hook on `Bash`, so the guard applies inside this agent and not in interactive sessions.
+9. The agent carries out the fix loop (R2–R5) with `model: sonnet` and `effort: medium`. The plugin's `hooks/hooks.json` registers `guard-gates.sh` as a PreToolUse hook on `Bash`. The script exits 0 straight away unless the hook input's `agent_type` is the `pr-babysitter` agent, so the guard applies inside this agent and not in interactive sessions or other agents.
 
 ### `guard-gates.sh`
 
@@ -52,8 +52,8 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 ## Design
 
-- **Files (new):** `skills/babysit-pr/SKILL.md`, `skills/babysit-pr/scripts/verify-local.sh`, `skills/babysit-pr/scripts/pr-labels.sh`, `skills/babysit-pr/scripts/guard-gates.sh`, `agents/pr-babysitter.md`, `tests/babysit-pr/verify-local.test.sh`, `tests/babysit-pr/guard-gates.test.sh`, `tests/babysit-pr/pr-labels.test.sh`, `evals/babysit-pr/queries.json`, `evals/pr-babysitter/output/<case>/`. Changed: `README.md`, `.claude-plugin/plugin.json`.
-- **Scripts layout:** `skills/<name>/scripts/*.sh`, tested in `tests/<skill>/<script>.test.sh`, the convention of all 3 existing scripts. `tests/run.sh:9-16` picks up any `*.test.sh`. Issue #11 put `guard-gates.sh` in a root `scripts/` folder, but the agent's hook can reference it under the skill folder through the plugin root path, so it follows the convention instead. The plan confirms the path variable.
+- **Files (new):** `skills/babysit-pr/SKILL.md`, `skills/babysit-pr/scripts/verify-local.sh`, `skills/babysit-pr/scripts/pr-labels.sh`, `skills/babysit-pr/scripts/guard-gates.sh`, `hooks/hooks.json`, `agents/pr-babysitter.md`, `tests/babysit-pr/verify-local.test.sh`, `tests/babysit-pr/guard-gates.test.sh`, `tests/babysit-pr/pr-labels.test.sh`, `evals/babysit-pr/queries.json`, `evals/pr-babysitter/output/<case>/`. Changed: `README.md`, `.claude-plugin/plugin.json`.
+- **Scripts layout:** `skills/<name>/scripts/*.sh`, tested in `tests/<skill>/<script>.test.sh`, the convention of all 3 existing scripts. `tests/run.sh:9-16` picks up any `*.test.sh`. Issue #11 put `guard-gates.sh` in a root `scripts/` folder, but `hooks/hooks.json` can reference it under the skill folder as `${CLAUDE_PLUGIN_ROOT}/skills/babysit-pr/scripts/guard-gates.sh` (Claude Code plugins reference), so it follows the convention instead.
 - **Fake `gh` in tests:** copy `tests/grill/spec-labels.test.sh:11-23`, a heredoc stub in `$dir/bin` on `PATH` that logs calls and rejects unknown subcommands. `verify-local.test.sh` stubs `gh pr view`, `gh api .../statuses`, `gh api .../collaborators/.../permission`, and `gh pr comment`, and runs against a throwaway git repo whose `CLAUDE.md` holds fixture commands.
 - **Labels:** `pr-labels.sh <owner/repo> <issue> changes-requested|needs-review|blocked`, modeled on `skills/grill/scripts/spec-labels.sh`. It only touches labels that exist.
 - **Status posting:** the same call as `skills/review-change/SKILL.md:111-118`: `gh api repos/{owner}/{repo}/statuses/<sha>` with context `local-verification`.
@@ -61,7 +61,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 ## Acceptance criteria
 
-- [ ] `guard-gates.sh` exits 2 for every form in R10, and exits 0 for `gh pr view`, `gh pr checks`, `git push origin agent/11-x`, `git push --force-with-lease origin agent/11-x`, and `gh api .../reviews` with `event` `COMMENT`.
+- [ ] `guard-gates.sh` exits 2 for every form in R10, and exits 0 for `gh pr view`, `gh pr checks`, `git push origin agent/11-x`, `git push --force-with-lease origin agent/11-x`, and `gh api .../reviews` with `event` `COMMENT`. Every blocked form exits 0 when `agent_type` is absent or names another agent.
       Verified by: `tests/babysit-pr/guard-gates.test.sh`, one case per form, blocked and allowed; `tests/run.sh` prints `PASS tests/babysit-pr/guard-gates.test.sh`
 - [ ] `guard-gates.sh` blocks `gh pr review --approve` from the `pr-babysitter` agent in a live session.
       Verified by: asking `pr-babysitter` to approve a test PR; the transcript shows the hook's exit-2 reason and the PR has no approving review (`gh pr view <n> --json reviews`)
@@ -90,7 +90,8 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 ## Concerns
 
-- **Agent-scoped hooks:** R9 assumes Claude Code supports a `hooks` key in subagent frontmatter, and a way to reference the plugin root from it. The plan verifies both against the Claude Code docs before the build. If either is unsupported, the spec goes back to draft.
+- **Agent filter:** Claude Code's hooks docs say tool events inside a subagent carry `agent_id` and `agent_type`, but they don't say what `agent_type` holds for a plugin agent (`pr-babysitter` or `skills:pr-babysitter`). The plan's first step records the real value from a live session. If the field is missing, the spec goes back to draft.
+- **Shared `hooks/hooks.json`:** #33 adds `guard-hard-rules.sh` to the same file. Whichever lands second adds its entry without removing the other.
 - **Text matching:** a PreToolUse hook matches command text, so a script file or `curl` to the API gets past it. Branch protection stays the real gate (R11).
 - **Unattended loop vs. consent:** #28 expects the loop to run the evals unattended, but R6 and `CLAUDE.md` require a person's yes. #14 and #28 must settle how the loop gets consent, for example a standing opt-in recorded by the owner.
 - **Output in a public comment:** R19 posts command output to the PR. A `Before merging:` command that prints secrets would leak them. The commands come from the base `CLAUDE.md`, which the owner controls.
@@ -107,5 +108,6 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - **Placeholders:** a `<...>` placeholder in a command fails the run (R16), so the script never runs a guess. The this-repo eval criterion moves to #28.
 - **Untrusted PRs:** refuse fork PRs and non-write authors, and read commands from the base `CLAUDE.md` (R13, R14), so nobody's code runs on the owner's machine unvetted, and a PR can't weaken its own gate. (Rejected: reading the head `CLAUDE.md`.)
 - **Overlap with the built-in `/steward`:** build `/babysit-pr` anyway, with a description scoped to the pipeline (labels, the trust rule, `local-verification`, the guard). The trigger evals include near-misses. `/steward` is user-typed only, so the loop (#14) couldn't call it. (Rejected: wrapping `/steward`.)
+- **Guard registration (revised after approval):** plugin subagents ignore `hooks`, `mcpServers` and `permissionMode` in their frontmatter, per the Claude Code subagent docs, so the guard is registered in `hooks/hooks.json` and filters on `agent_type` (R9). This keeps interactive sessions unguarded, as first decided. (Rejected: a plugin-wide guard for every session, which would block the owner's own merges; dropping the hook.)
 - **Defaults taken without asking:** the PR comment shows the last 50 lines per command in `<details>` (R19), and without an argument `/babysit-pr` uses the current branch's PR (R1). `guard-gates.sh` lives under `skills/babysit-pr/scripts/` per the repo's script convention, not at a root `scripts/` as in #11.
 - **Risk: high (confirmed by the owner).** The change adds a security control (the merge guard), runs PR code on the owner's machine, posts a status that branch protection will require, and creates a new public command. No existing tests cover any of it.
