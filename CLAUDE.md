@@ -27,6 +27,10 @@ Run the tests and both lint commands before calling a change done, and show thei
 ```
 $ tests/run.sh
 PASS tests/adopt-ai-sdlc/labels.test.sh
+PASS tests/babysit-pr/guard-gates.test.sh
+PASS tests/babysit-pr/pr-labels.test.sh
+PASS tests/babysit-pr/trusted-threads.test.sh
+PASS tests/babysit-pr/verify-local.test.sh
 PASS tests/evals/run.test.sh
 PASS tests/evals/seed.test.sh
 PASS tests/grill/spec-labels.test.sh
@@ -36,7 +40,7 @@ $ claude plugin validate .
 ✔ Validation passed with warnings
 
 $ mise exec -- npx skills add . --list
-◇  Found 6 skills
+◇  Found 7 skills
 ```
 
 The two validation warnings (CLAUDE.md at the plugin root, no icon) are expected.

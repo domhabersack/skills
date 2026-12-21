@@ -26,6 +26,7 @@ skills.sh only installs skills. Subagents in `agents/` are Claude Code-specific 
 | `adopt-ai-sdlc`         | Opting a repo into the agent pipeline: labels, build, test, and lint commands in CLAUDE.md, and a REVIEW.md  |
 | `grill`                 | Interviewing the owner, one question at a time, to turn an issue or idea into an approved intent and spec    |
 | `review-change`         | Reviewing a branch or PR with the review stack, and posting one verdict with a machine-readable tally        |
+| `babysit-pr`            | Getting a PR green and waiting only on the owner, and posting `local-verification` from checks run locally   |
 | `engineering-standards` | Small changes, test-first, conventional commits, PR descriptions, dependencies, and hard rules               |
 | `sdlc-artifacts`        | Intent, spec, and plan files for a change: where they live, their sections, status, and keeping them in sync |
 | `ui-microcopy`          | Casing, typography, and wording of buttons, labels, headings, and other UI strings                           |
@@ -42,6 +43,19 @@ skills.sh only installs skills. Subagents in `agents/` are Claude Code-specific 
 | `code-reviewer`        | Opus, high       | Reviews in the passes of `REVIEW.md`, flags divergence from the plan, and proposes `CLAUDE.md` lines for repeated mistakes           |
 | `security-reviewer`    | Opus, high       | Finds secrets, injection, broken auth, unsafe deserialization, vulnerable dependencies, and leaks, each with its exploit             |
 | `adversarial-reviewer` | Opus, high       | Tries to break a change with boundary, malformed, concurrent, and failing-dependency inputs, with a failing test for each break      |
+| `pr-babysitter`        | Sonnet, medium   | Fixes a PR's failing checks and threads from users with write access; never merges, approves, or pushes to the default branch        |
+
+## Merge guard and local verification
+
+`/babysit-pr` acts up to the owner's gate and never passes it. Inside the `pr-babysitter` agent, the plugin hook `skills/babysit-pr/scripts/guard-gates.sh` blocks merging (`gh pr merge`, including `--auto`, and the API merge endpoint), approving reviews, pushes to the default branch, and force-pushes outside `agent/*`. It leaves every other session and agent alone. The hook matches command text, so it catches mistakes, not someone set on getting around it: branch protection with a required approving review is the real gate. Hooks come only with the Claude Code plugin; skills.sh installs get the skill without the guard.
+
+Some checks must pass before a merge but are too costly for CI, such as model-graded evals. List them under `Before merging:` in the `## Verifying your work` section of `CLAUDE.md`. `/babysit-pr` asks before running them. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
+
+```sh
+skills/babysit-pr/scripts/verify-local.sh 12
+```
+
+It reads the commands from the base branch's `CLAUDE.md`, runs them in a temporary worktree at the PR's head commit, and posts the commit status `local-verification` (`success` or `failure`) with the output as a PR comment. Make that status a required check in the default branch's ruleset. It refuses PRs from forks and from authors without write access, since it runs their code on your machine.
 
 ## Layout
 
@@ -51,6 +65,7 @@ skills.sh only installs skills. Subagents in `agents/` are Claude Code-specific 
   plugin.json        plugin manifest (version lives here)
 skills/<name>/SKILL.md   one directory per skill
 agents/<name>.md         one file per subagent
+hooks/hooks.json         plugin hooks (Claude Code plugin only)
 templates/               copy-paste starting points (not published)
 evals/                   eval cases, fixtures, and the runner
 tests/                   unit tests for the scripts that skills and agents run

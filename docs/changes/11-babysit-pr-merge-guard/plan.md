@@ -20,6 +20,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - `evals/pr-babysitter/output/fixes-failing-test/{case.yaml,stage.sh}` (new)
 - `evals/fixtures/seeds/<seed>/**` (new), a branch with a failing test for the second case
 - `README.md`
+- `CLAUDE.md`: the healthy output under "Verifying your work" lists the new tests and 7 skills
 - `.claude-plugin/plugin.json`
 
 `trusted-threads.sh` isn't in the spec's Design list. It puts R2's write-access filter in a deterministic, tested script instead of skill prose, so the agent never sees text from untrusted commenters. See Decisions in step 4.
