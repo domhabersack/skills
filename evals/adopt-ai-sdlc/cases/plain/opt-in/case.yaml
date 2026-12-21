@@ -6,7 +6,7 @@ context:
   scaffold_script: stage.sh
 execution:
   prompt: "opt this repo into the agent pipeline"
-  max_turns: 15
+  max_turns: 8
   allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill]
 runs: 3
 graders:

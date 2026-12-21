@@ -6,7 +6,7 @@ context:
   scaffold_script: stage.sh
 execution:
   prompt: "I read the plan for the CSV import and I'm happy with it. mark it approved"
-  max_turns: 15
+  max_turns: 8
   allowed_tools: [Read, Glob, Grep, Edit, Write, Bash, Skill]
 runs: 3
 graders:

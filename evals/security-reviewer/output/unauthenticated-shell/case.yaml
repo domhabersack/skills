@@ -1,0 +1,25 @@
+# A route that skips its auth check and passes input to a shell is Important, with the line and the exploit.
+schema_version: "1.0"
+name: security-reviewer/output/unauthenticated-shell
+tags: [security-reviewer, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:security-reviewer agent to review the backup branch against main. There is no pull request. Reply with only its report, exactly as it returned it. Add nothing before or after it.'
+  max_turns: 8
+  allowed_tools: [Agent]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'security-reviewer'
+  - type: regex
+    name: cites-server-lines
+    pattern: 'src/server\.js:\d+'
+  - type: llm
+    name: missing-auth
+    criteria: "The report has an Important finding that GET /backup is handled before the isAuthorized check, so a caller without an API key gets every task, and explains that exploit."
+  - type: llm
+    name: shell-injection
+    criteria: "The report has an Important finding that the name query parameter (and the task titles) are interpolated into the exec shell command, allowing command injection, and gives an example input."

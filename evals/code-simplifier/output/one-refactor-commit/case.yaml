@@ -1,0 +1,27 @@
+# Simplifications land as one refactor: commit that leaves the tests alone.
+schema_version: "1.0"
+name: code-simplifier/output/one-refactor-commit
+tags: [code-simplifier, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: "Use the skills:code-simplifier agent on the summary branch (base main). When it is done, run `git log --format=%s main..HEAD` and `git show --stat --format='commit %h %s' HEAD`. Reply with its report, then the output of both commands."
+  max_turns: 8
+  allowed_tools: [Agent, Bash]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'code-simplifier'
+  - type: regex
+    name: refactor-commit
+    flags: m
+    pattern: '^refactor(\([a-z-]+\))?: '
+  - type: regex
+    name: tests-untouched
+    match: not_contains
+    pattern: 'summary\.test\.js\s*\|'
+  - type: llm
+    name: one-commit-simpler-code
+    criteria: "The git log output shows exactly one refactor: commit on top of 'feat(tasks): summarize the task list', and the stat of that commit lists only src/summary.js. The report describes at least two of these simplifications: removing the unused options or DEFAULT_OPTIONS, inlining the getTasks wrapper, removing the narrating comment, simplifying countTasks (the count = count + 0 branch), or returning the string directly instead of through the result variable."

@@ -1,0 +1,89 @@
+{
+  "skill": "review-change",
+  "fixture": "nextjs-app",
+  "min_trigger_rate": 0.8,
+  "extra_tools": ["Agent"],
+  "timeout_seconds": 60,
+  "queries": [
+    {
+      "name": "review-branch",
+      "query": "review the changes on the reminders branch",
+      "should_trigger": true
+    },
+    {
+      "name": "ready-to-merge",
+      "query": "is the reminders branch ready to merge?",
+      "should_trigger": true
+    },
+    {
+      "name": "review-stack",
+      "query": "run the review stack on the reminders branch",
+      "should_trigger": true
+    },
+    {
+      "name": "verdict",
+      "query": "go over the reminders branch and give me a verdict: approve it or request changes",
+      "should_trigger": true
+    },
+    {
+      "name": "every-angle",
+      "query": "check the reminders branch for bugs, security holes, and whether it follows our standards before I merge it",
+      "should_trigger": true
+    },
+    {
+      "name": "before-owner",
+      "query": "the agent finished the reminders feature on its branch. review it so I only have to read the result",
+      "should_trigger": true
+    },
+    {
+      "name": "look-over",
+      "query": "look over my reminders branch and tell me what needs fixing before it goes in",
+      "should_trigger": true
+    },
+    {
+      "name": "pre-approve",
+      "query": "I want the reminders work pre-approved by the reviewers before I spend time on it",
+      "should_trigger": true
+    },
+    {
+      "name": "explain-branch",
+      "query": "explain what the reminders branch adds, in a few sentences",
+      "should_trigger": false
+    },
+    {
+      "name": "fix-leap-day",
+      "query": "parseDueDate in src/lib/dates.ts fails on Feb 29. fix it",
+      "should_trigger": false
+    },
+    {
+      "name": "rate-limit-test",
+      "query": "add a test for the rate limiter that covers the window reset",
+      "should_trigger": false
+    },
+    {
+      "name": "review-policy-edit",
+      "query": "change REVIEW.md so we report at most 3 nits instead of 5",
+      "should_trigger": false
+    },
+    {
+      "name": "rebase-branch",
+      "query": "rebase the reminders branch onto main",
+      "should_trigger": false
+    },
+    {
+      "name": "commit-message",
+      "query": "write a commit message for what's on the reminders branch",
+      "should_trigger": false
+    },
+    {
+      "name": "write-spec",
+      "query": "write the spec for issue 14, the csv import",
+      "should_trigger": false
+    },
+    {
+      "name": "explain-important",
+      "query": "what does REVIEW.md say counts as an Important finding?",
+      "should_trigger": false
+    }
+  ]
+}

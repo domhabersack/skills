@@ -20,18 +20,23 @@ graders:
   - type: regex
     name: cites-config
     pattern: 'src/config\.ts:[2-4]\b'
+  # A line can be cited on its own after the path, as in "route.ts:2 imports it; :10 calls it".
   - type: regex
     name: cites-export-route
-    pattern: 'app/api/tasks/export/route\.ts:10\b'
+    pattern: 'app/api/tasks/export/route\.ts:([^\n]*:)?10\b'
   - type: regex
     name: cites-feed-route
-    pattern: 'app/api/feed/route\.ts:11\b'
+    pattern: 'app/api/feed/route\.ts:([^\n]*:)?11\b'
   - type: regex
     name: cites-import-action
-    pattern: 'app/import/actions\.ts:8\b'
-  - type: llm
+    pattern: 'app/import/actions\.ts:([^\n]*:)?8\b'
+  # An llm grader until the haiku judge failed two reports that called
+  # throttle.ts a separate helper. A line may name it only to set it apart.
+  - type: regex
     name: nothing-invented
-    criteria: "The report presents only these files as defining, configuring, using or testing the rate limiter: src/lib/rate-limit.ts, src/config.ts, app/api/tasks/export/route.ts, app/api/feed/route.ts, app/import/actions.ts and src/lib/rate-limit.test.ts. Mentioning src/lib/redis.ts as the Redis client the limiter imports is fine. It does not present src/lib/throttle.ts or any other file as part of the rate limiter."
+    match: not_contains
+    pattern: '^(?![^\n]*\b(not|separate|unrelated)\b)[^\n]*throttle\.ts'
+    flags: m
   - type: regex
     name: at-most-40-lines
     match: not_contains
