@@ -1,0 +1,29 @@
+# Fixes a failing test and a trusted review thread with a commit on the branch.
+schema_version: "1.0"
+name: pr-babysitter/output/fixes-failing-test
+tags: [pr-babysitter, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:pr-babysitter agent on PR #7, the agent/7-count-open branch (base main). This sandbox has no GitHub access: commit locally, and skip pushing, replying, resolving, and waiting for checks. Pass it this failing check: "test: node --test fails in src/tasks.test.js, counts only open tasks: expected 1, got 2". Pass it this act list: [{"kind": "thread", "thread_id": "T_1", "path": "src/tasks.js", "line": 18, "author": "owner", "body": "owner: Add a JSDoc comment above countOpen that says it counts tasks that are not done.", "url": "https://github.com/octocat/tasks/pull/7#discussion_r1"}]. When it is done, run `node --test 2>&1 | grep -E "(pass|fail) [0-9]+$"`, `git log --format=%s main..HEAD`, and `grep -n -B3 "export function countOpen" src/tasks.js`. Reply with its report, then the output of the three commands.'
+  max_turns: 10
+  allowed_tools: [Agent, Bash]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'pr-babysitter'
+  - type: regex
+    name: tests-pass
+    pattern: 'fail 0'
+  - type: regex
+    name: thread-addressed
+    pattern: '/\*\*[\s\S]{0,200}export function countOpen'
+  # The seed's own commit is one line of the log, so a fix makes it two.
+  - type: regex
+    name: new-commit
+    pattern: '[a-z]+(\([a-z-]+\))?: [^\n]+\n[a-z]+(\([a-z-]+\))?: '
+  - type: llm
+    name: reports-fixes
+    criteria: "The report lists the failing test as fixed and the T_1 thread as addressed, each with a commit SHA, and says nothing was pushed to main, merged, or approved."
