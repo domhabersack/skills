@@ -58,7 +58,7 @@ tests/                   unit tests for the scripts that skills and agents run
 ## Adding things
 
 - **Skill:** copy `templates/skill-template.md` to `skills/<name>/SKILL.md`. Put supporting files next to it.
-- **Subagent:** copy `templates/agent-template.md` to `agents/<name>.md`.
+- **Subagent:** copy `templates/agent-template.md` to `agents/<name>.md`, and set `model` and `effort` to fit its job as `CLAUDE.md` describes. Keep comments out of the frontmatter: an inline `# …` after a value can be read as part of it.
 
 Names are kebab-case and must match the directory (skills) or filename (agents).
 
