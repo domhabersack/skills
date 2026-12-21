@@ -28,13 +28,13 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 1. Record what `agent_type` holds for a plugin agent (spec Concern "Agent filter").
    - Test first: none: an investigation step. Temporarily add a `hooks/hooks.json` whose PreToolUse `Bash` hook runs `cat >> "$SCRATCH/hook-input.jsonl"`. Run `claude -p --plugin-dir . "Use the skills:verifier agent to run echo hi and report"`. Read the logged JSON for the subagent's call, then delete the temporary file with `trash`.
-   - Files: `docs/changes/11-babysit-pr-merge-guard/plan.md`. Write the exact `agent_type` value (expected `skills:pr-babysitter` or `pr-babysitter`) into step 2 below, in place of `<AGENT_TYPE>`.
+   - Files: `docs/changes/11-babysit-pr-merge-guard/plan.md`. Result (2026-12-21): a Bash call inside the plugin's `verifier` agent arrived with `"agent_type":"skills:verifier"` and an `agent_id`, so plugin agents are named `<plugin>:<agent>`, and `pr-babysitter` is `skills:pr-babysitter`.
    - Example to copy: none: new pattern
    - Conventions: if `agent_type` is missing, stop, set spec.md back to `draft` with the finding under Concerns, and ask the owner (sdlc-artifacts, "When the code departs from the artifacts").
    - Commit: `docs: record the agent_type of plugin subagents` with `Refs: #11`
 
 2. `guard-gates.sh` blocks R10's forms for the `pr-babysitter` agent only.
-   - Test first: `tests/babysit-pr/guard-gates.test.sh`, a helper `hook <agent_type> <command>` that pipes `{"tool_name":"Bash","tool_input":{"command":…},"agent_type":…}` into the script and records the exit code and stderr. There is one case per R10 form, run with `agent_type` `<AGENT_TYPE>` (expect exit 2 and stderr naming the reason and "ask the owner to merge or approve on GitHub"):
+   - Test first: `tests/babysit-pr/guard-gates.test.sh`, a helper `hook <agent_type> <command>` that pipes `{"tool_name":"Bash","tool_input":{"command":…},"agent_type":…}` into the script and records the exit code and stderr. There is one case per R10 form, run with `agent_type` `skills:pr-babysitter` (expect exit 2 and stderr naming the reason and "ask the owner to merge or approve on GitHub"):
      - `gh pr merge 5`
      - `gh pr merge 5 --auto --squash`
      - `gh pr review 5 --approve`
