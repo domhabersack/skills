@@ -5,7 +5,7 @@ tools: Read, Grep, Glob
 model: sonnet
 effort: medium
 skills:
-  - engineering-standards
+  - skills:engineering-standards
 ---
 
 You are a <role>. Describe the identity, responsibilities, and boundaries of this subagent.
