@@ -75,7 +75,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
      - `gh` failing makes the script exit non-zero
    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`
    - Example to copy: `tests/grill/spec-labels.test.sh:11-23` (fake `gh` heredoc on `PATH` that rejects unknown calls)
-   - Conventions: output is JSON (`{"act":[{thread_id,path,line,author,body}],"not_acted_on":[{url,author}]}`), so the skill passes `act` to the agent unchanged. Untrusted bodies never leave the script.
+   - Conventions: output is JSON (`{"act":[{kind,thread_id?,path?,line?,author,body,url}],"not_acted_on":[{kind,author,url}]}`). `kind` is `thread`, `review` (a changes-requested review with a body), or `verdict` (the latest `review-change` comment). A thread is trusted by its first comment's author, and untrusted replies inside it are dropped. A failed permission lookup counts as untrusted, so the skill passes `act` to the agent unchanged. Untrusted bodies never leave the script.
    - Decisions: a script instead of prose, because the filter is a security control (spec R2), and prose can't be unit tested. This is a plan-level addition to the spec's Design list. It changes no requirement.
    - Commit: `feat(babysit-pr): list the review threads from users with write access` with `Refs: #11`
 
