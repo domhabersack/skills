@@ -29,13 +29,14 @@ $ tests/run.sh
 PASS tests/adopt-ai-sdlc/labels.test.sh
 PASS tests/evals/run.test.sh
 PASS tests/evals/seed.test.sh
+PASS tests/grill/spec-labels.test.sh
 PASS tests/review-change/check-standards.test.sh
 
 $ claude plugin validate .
 ✔ Validation passed with warnings
 
 $ mise exec -- npx skills add . --list
-◇  Found 5 skills
+◇  Found 6 skills
 ```
 
 The two validation warnings (CLAUDE.md at the plugin root, no icon) are expected.
