@@ -59,7 +59,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 3. Register the guard in the plugin.
    - Test first: none: configuration. `claude plugin validate .` must still end with `✔ Validation passed with warnings` and no new warning.
-   - Files: `hooks/hooks.json`, with `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"${CLAUDE_PLUGIN_ROOT}/skills/babysit-pr/scripts/guard-gates.sh"}]}]}}`
+   - Files: `hooks/hooks.json`, with `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"\"${CLAUDE_PLUGIN_ROOT}/skills/babysit-pr/scripts/guard-gates.sh\""}]}]}}`. The path is in double quotes because `claude plugin validate .` warns about an unquoted `${CLAUDE_PLUGIN_ROOT}`, which splits on a space in the path.
    - Example to copy: none: first hook in the repo. The format is in the Claude Code plugins reference, "Hooks".
    - Conventions: #33 adds to this same file later. Keep it a list so another entry can be appended.
    - Commit: `feat(babysit-pr): register the merge guard as a plugin hook` with `Refs: #11`
