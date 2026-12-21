@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Tests skills/babysit-pr/scripts/verify-local.sh against a throwaway origin
+# with a pull request ref, and a fake gh that answers from files and logs the
+# statuses and comments it is asked to post.
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")/../.." && pwd)/skills/babysit-pr/scripts/verify-local.sh"
+dir="$(mktemp -d)"
+trap 'rm -rf "$dir"' EXIT
+
+mkdir "$dir/bin"
+cat >"$dir/bin/gh" <<'GH'
+#!/usr/bin/env bash
+# Fake gh. `pr view` prints $PRVIEW, permission lookups print $PERM, the
+# statuses list prints $STATUSES. Posting a status logs it to $CALLS, and
+# `pr comment` copies its --body-file to $COMMENT.
+case "$1 $2" in
+  "repo view") echo octocat/hello ;;
+  "pr view") cat "$PRVIEW" ;;
+  "pr comment")
+    while [[ $# -gt 0 ]]; do [[ "$1" == --body-file ]] && cp "$2" "$COMMENT"; shift; done
+    echo "comment" >>"$CALLS"
+    ;;
+  *)
+    if [[ "$1" == api && "$2" == repos/octocat/hello/collaborators/*/permission ]]; then
+      cat "$PERM"
+    elif [[ "$1" == api && "$2" == repos/octocat/hello/commits/*/statuses ]]; then
+      cat "$STATUSES"
+    elif [[ "$1" == api && "$2" == repos/octocat/hello/statuses/* ]]; then
+      echo "status ${2##*/} ${*:3}" >>"$CALLS"
+    else
+      echo "unexpected: gh $*" >&2
+      exit 1
+    fi
+    ;;
+esac
+GH
+chmod +x "$dir/bin/gh"
+export PATH="$dir/bin:$PATH" PRVIEW="$dir/prview" PERM="$dir/perm" STATUSES="$dir/statuses" \
+  CALLS="$dir/calls" COMMENT="$dir/comment" MARK="$dir/mark"
+
+fail() { echo "  $name: $1" >&2; exit 1; }
+g() { git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+
+# setup <base CLAUDE.md file> [head CLAUDE.md file]: makes an origin whose main
+# has the base CLAUDE.md and whose refs/pull/7/head adds a commit (changing
+# CLAUDE.md to the head file, if given), clones it into $dir/<case>/work, and
+# writes a PR view for an own-repo PR by a write user with no statuses.
+setup() {
+  local root="$dir/$name"
+  mkdir -p "$root"
+  git init -q -b main "$root/origin"
+  cp "$1" "$root/origin/CLAUDE.md"
+  g -C "$root/origin" add CLAUDE.md
+  g -C "$root/origin" commit -q -m "chore: start"
+  g -C "$root/origin" switch -q -c feature
+  echo change >"$root/origin/change.txt"
+  [[ -n "${2:-}" ]] && cp "$2" "$root/origin/CLAUDE.md"
+  g -C "$root/origin" add -A
+  g -C "$root/origin" commit -q -m "feat: change"
+  sha="$(git -C "$root/origin" rev-parse HEAD)"
+  git -C "$root/origin" update-ref refs/pull/7/head "$sha"
+  g -C "$root/origin" switch -q main
+  git clone -q "$root/origin" "$root/work"
+  cd "$root/work"
+  printf '{"headRefOid": "%s", "baseRefName": "main", "isCrossRepository": false, "author": {"login": "teammate"}}\n' "$sha" >"$PRVIEW"
+  echo write >"$PERM"
+  echo '[]' >"$STATUSES"
+  : >"$CALLS"
+  rm -f "$COMMENT" "$MARK"
+}
+
+# run: runs the script on PR 7, keeping its output in $out and exit code in $code.
+run() {
+  code=0
+  out="$("$script" 7 2>&1)" || code=$?
+}
+
+# claude <file> <command>...: writes a CLAUDE.md whose Before merging list has
+# the commands, followed by a fenced block and another section to ignore.
+claude() {
+  local file="$1"
+  shift
+  {
+    printf '# Repo\n\n## Verifying your work\n\nRun the tests.\n\nBefore merging:\n\n'
+    for command in "$@"; do printf -- '- `%s` checks something, unlike `not-a-command`.\n' "$command"; done
+    printf '\n  ```\n  # not a heading\n  - `not-a-command`\n  ```\n\n## Other\n\n- `touch "$MARK.other"`\n'
+  } >"$file"
+}
+
+name="all pass"
+claude "$dir/pass.md" 'echo one' 'echo two'
+setup "$dir/pass.md"
+run
+[[ $code == 0 ]] || fail "should succeed: $out"
+grep -q "^status $sha .*state=success.*context=local-verification" "$CALLS" || fail "should post success: $(cat "$CALLS")"
+grep -q '^\$ echo one' "$COMMENT" && grep -q '^\$ echo two' "$COMMENT" || fail "the comment should list both commands: $(cat "$COMMENT")"
+grep -q '<details>' "$COMMENT" || fail "the output should be collapsed"
+[[ ! -e "$MARK.other" ]] || fail "commands outside the Before merging list should not run"
+[[ "$(git worktree list | wc -l | tr -d ' ')" == 1 ]] || fail "the worktree should be removed: $(git worktree list)"
+
+name="one fails"
+claude "$dir/fails.md" 'echo one' 'exit 3' 'touch "$MARK"'
+setup "$dir/fails.md"
+run
+[[ $code == 1 ]] || fail "should fail with exit 1, got $code: $out"
+grep -q "^status $sha .*state=failure.*description=failed: exit 3" "$CALLS" || fail "should post failure naming the command: $(cat "$CALLS")"
+grep -q 'exit 3' "$COMMENT" || fail "the comment should show the failing command"
+[[ ! -e "$MARK" ]] || fail "commands after a failure should not run"
+
+name="no commands"
+printf '# Repo\n\n## Verifying your work\n\nRun the tests.\n' >"$dir/none.md"
+setup "$dir/none.md"
+run
+[[ $code == 0 ]] || fail "should succeed: $out"
+grep -q "^status $sha .*state=success.*description=no before-merge checks" "$CALLS" || fail "should post success: $(cat "$CALLS")"
+
+name="already success"
+claude "$dir/mark.md" 'touch "$MARK"'
+setup "$dir/mark.md"
+echo '[{"context": "local-verification", "state": "success"}, {"context": "local-verification", "state": "failure"}]' >"$STATUSES"
+run
+[[ $code == 0 ]] || fail "should succeed: $out"
+[[ ! -s "$CALLS" ]] || fail "should post nothing: $(cat "$CALLS")"
+[[ ! -e "$MARK" ]] || fail "should run nothing"
+
+name="earlier failure"
+setup "$dir/mark.md"
+echo '[{"context": "local-verification", "state": "failure"}, {"context": "review-change", "state": "success"}]' >"$STATUSES"
+run
+[[ $code == 0 && -e "$MARK" ]] || fail "a failure on the SHA should not stop a new run: $out"
+
+name="placeholder"
+claude "$dir/placeholder.md" 'touch "$MARK"' 'evals/run.sh <skill or agent>...'
+setup "$dir/placeholder.md"
+run
+[[ $code == 1 ]] || fail "should fail, got $code: $out"
+grep -q "^status $sha .*state=failure.*description=placeholder in Before merging command: evals/run.sh <skill or agent>..." "$CALLS" ||
+  fail "should post the placeholder failure: $(cat "$CALLS")"
+[[ ! -e "$MARK" ]] || fail "should run nothing"
+
+name="fork"
+setup "$dir/mark.md"
+sed -i.bak 's/"isCrossRepository": false/"isCrossRepository": true/' "$PRVIEW"
+run
+[[ $code == 1 && "$out" == refused:* ]] || fail "should refuse a fork, got $code: $out"
+[[ ! -s "$CALLS" && ! -e "$MARK" ]] || fail "should post and run nothing"
+
+name="non-write author"
+setup "$dir/mark.md"
+echo read >"$PERM"
+run
+[[ $code == 1 && "$out" == refused:* ]] || fail "should refuse a read author, got $code: $out"
+[[ ! -s "$CALLS" && ! -e "$MARK" ]] || fail "should post and run nothing"
+
+name="head CLAUDE.md differs"
+claude "$dir/head.md" 'touch "$MARK.head"'
+setup "$dir/mark.md" "$dir/head.md"
+run
+[[ $code == 0 && -e "$MARK" ]] || fail "the base command should run: $out"
+[[ ! -e "$MARK.head" ]] || fail "the head's command should not run"
+
+name="runs at the head SHA"
+claude "$dir/head-file.md" 'test -f change.txt'
+setup "$dir/head-file.md"
+run
+[[ $code == 0 ]] || fail "commands should run in a checkout of the head: $out"
+
+name="output trim"
+claude "$dir/long.md" 'seq 1 80'
+setup "$dir/long.md"
+run
+grep -qx '80' "$COMMENT" && grep -qx '31' "$COMMENT" || fail "the comment should keep the last 50 lines"
+! grep -qx '30' "$COMMENT" || fail "the comment should drop lines before the last 50"
+
+name="usage"
+run_usage() { code=0; "$script" >/dev/null 2>&1 || code=$?; }
+run_usage
+[[ $code == 2 ]] || fail "no PR should be a usage error, got $code"
