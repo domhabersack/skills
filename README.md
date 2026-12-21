@@ -24,6 +24,7 @@ skills.sh only installs skills. Subagents in `agents/` are Claude Code-specific 
 | Skill                   | What it covers                                                                                               |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `adopt-ai-sdlc`         | Opting a repo into the agent pipeline: labels, build, test, and lint commands in CLAUDE.md, and a REVIEW.md  |
+| `grill`                 | Interviewing the owner, one question at a time, to turn an issue or idea into an approved intent and spec    |
 | `review-change`         | Reviewing a branch or PR with the review stack, and posting one verdict with a machine-readable tally        |
 | `engineering-standards` | Small changes, test-first, conventional commits, PR descriptions, dependencies, and hard rules               |
 | `sdlc-artifacts`        | Intent, spec, and plan files for a change: where they live, their sections, status, and keeping them in sync |
