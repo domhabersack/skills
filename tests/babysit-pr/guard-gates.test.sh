@@ -296,18 +296,16 @@ done
 allowlisted=(
   "gh pr checks 5 --watch --fail-fast"
   "gh run view 123 --log-failed"
-  "gh pr comment 5 --body \$'Fixed in abc1234.\\n\\n<!-- babysit-pr: answered https://x/1 -->'"
-  "gh pr comment 5 --body \$'It\\'s fixed in abc1234.'"
+  $'gh pr comment 5 --body \'Fixed in abc1234.\n\n<!-- babysit-pr: answered https://x/1 -->\''
+  "gh pr comment 5 --body \"It's fixed in abc1234.\""
   "gh api repos/o/r/pulls/5/comments/9/replies -f body='Fixed in abc1234.'"
-  "gh api repos/{owner}/{repo}/issues/5/comments -f body='@octocat answered'"
+  "gh api 'repos/{owner}/{repo}/issues/5/comments' -f body='@octocat answered'"
   "gh api graphql -f query='mutation(\$id: ID!) { resolveReviewThread(input: {threadId: \$id}) { thread { isResolved } } }' -F id=T_1"
   "gh api graphql -f query='{ viewer { login } }'"
   "gh api repos/o/r/pulls/5 --jq .head.sha"
   "gh api repos/o/r/pulls/5/reviews"
   "git push -u origin HEAD:agent/11-x"
   "git push origin feature/x"
-  "timeout 600 gh pr checks 5 --watch"
-  "env GH_PAGER= gh pr view 5"
   "git commit -m 'fix: keep the caret visible'"
   "npm test"
 )
@@ -477,14 +475,148 @@ out="$(PATH="$dir/no-tr" /bin/bash "$script" <<<"$(jq -n --arg d "$PWD" \
 # eval sandbox's /usr/bin/git can fail, and the agent then looks for another.
 lookups=(
   "which git"
-  "command -v git"
   "type gh"
   "ls -l /opt/homebrew/bin/git /usr/local/bin/git"
-  "[[ -x /opt/homebrew/bin/git ]] && echo found"
   "test -x /usr/local/bin/gh"
   "grep -rn git src"
 )
 for command in "${lookups[@]}"; do
   hook skills:pr-babysitter "$command"
   [[ $code == 0 ]] || fail "a lookup should pass, got exit $code: $command: $out"
+done
+
+# R10, revised after the fifth review: only plain commands. Shell syntax the
+# guard doesn't fully read, runners of other commands, and git settings are
+# blocked wherever they appear, whatever the command.
+not_plain=(
+  'today=$(date +%F)'
+  'echo "$HOME"'
+  'echo `date`'
+  "echo \"hi!\""
+  'echo hi\ there'
+  "\$'\\x67\\x68' pr merge 34"
+  "git push origin \$'HEAD:\\x6dain'"
+  "{gh,pr} merge 34"
+  "gh api {-XPUT,repos/o/r/pulls/34/merge}"
+  "git push {origin,HEAD:main} agent/11-x"
+  "ls *.md"
+  "ls -d .git(e:'gh pr merge 5':)"
+  "=gh pr merge 5"
+  "GH pr merge 5"
+  "/opt/homebrew/bin/GIT push origin main"
+  "git push origin agent/11-x &"
+  "git status # done"
+  "wc -l < notes.txt"
+  "diff <(sort a) <(sort b)"
+  $'cat <<EOF\nhi\nEOF'
+  $'cat <<EOF\n$(gh pr merge 1)\nEOF'
+  "bash <<<'gh pr merge 34'"
+  $'(( x = 1<<2 ))\ngh pr merge 5'
+  $'echo \'a\037b\''
+  "[[ 1 -eq 'a[\$(gh pr merge 5)]' ]]"
+)
+for command in "${not_plain[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# Commands that run other commands, and settings that change what gh or git
+# does.
+runners=(
+  "echo 'gh pr merge 34' | sh"
+  "find . -exec sh -c 'gh pr merge 5' ';'"
+  "trap 'gh pr merge 5' EXIT"
+  "bash -c -- 'gh pr merge 34'"
+  "nohup gh pr view 5"
+  "command -v git"
+  "timeout 600 gh pr checks 5 --watch"
+  "env GH_PAGER= gh pr view 5"
+  "echo gh pr merge 5 | xargs env"
+  "python3 -c 'print(1)'"
+  "node -e 'process.exit(0)'"
+  "echo gh pr merge 5 | awk '{system(\$0)}'"
+  "alias m=gh"
+  "GIT_EXTERNAL_DIFF=x git diff"
+  "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=push git p origin HEAD:main"
+  "export GIT_EXTERNAL_DIFF=x"
+  "HOME=/tmp/x git push origin agent/11-x"
+  "gh pr -t view merge 5 --squash"
+  "gh pr -b comment review 5 --approve"
+  "gh --version"
+)
+for command in "${runners[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# git: no option before the subcommand but -C, and only the subcommands the
+# agent needs.
+git_blocked=(
+  "git -c user.name=x commit -m x"
+  "git -c core.editor='gh pr merge 5 #' commit --amend"
+  "git -c core.hooksPath=/dev/null push origin agent/11-x"
+  "git -c remote.origin.push=refs/heads/agent/11-x:refs/heads/main push origin agent/11-x"
+  "git --attr-source HEAD push origin main"
+  "git config user.name x"
+  "git config remote.origin.push refs/heads/agent/11-x:refs/heads/main"
+  "git bisect run gh pr merge 5"
+  "git difftool -y"
+  "git filter-branch --tree-filter true HEAD"
+  "git send-pack git@github.com:o/r.git HEAD:main"
+  "git subtree push --prefix docs origin main"
+  "git grep -O x"
+  "git grep --open-files-in-pager=x y"
+  "git rebase -i HEAD~2"
+  "git rebase --interactive HEAD~2"
+  "git rebase --exec true HEAD~2"
+)
+for command in "${git_blocked[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# The fifth review's breaks: a substitution or here-document misread, git
+# running a command, and a push mapped elsewhere by config.
+review_breaks=(
+  $'git commit -m "$(cat <<\'EOF\'\nfix: don\'t drop the caret\nEOF\n)" && git push origin main && echo \'done\''
+  'echo "$(echo ")")" && gh pr merge 5'
+  'echo $(case x in x) gh pr merge 5;; esac)'
+  'echo `echo \`gh pr merge 5\``'
+  $'cat <<\'E O\'\nhi\nE O\ngh pr merge 5'
+  "git bisect run git push origin main"
+  "git config remote.origin.push refs/heads/agent/11-x:refs/heads/main && git push origin agent/11-x"
+  $'git -c \'foo.bar=x\037-C\' push origin main'
+  $'gh api repos/o/r/pulls/5/reviews -f event=APPROVE -f \'x=\037-X\037GET\''
+)
+for command in "${review_breaks[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# A cd moves later commands to another checkout, here one whose default
+# branch is trunk.
+hook skills:pr-babysitter "cd $dir/trunk-repo && git push origin trunk"
+[[ $code == 2 ]] || fail "a push to trunk after cd into a repo whose default is trunk should be blocked, got exit $code"
+
+# Plain commands the agent writes every day pass.
+plain=(
+  "gh pr comment 5 --body \"It's fixed in abc1234.\""
+  $'git commit -m "fix: don\'t drop the caret\n\nRefs: #11"'
+  "git commit -F msg.txt"
+  "gh api -X GET repos/o/r/pulls -f state=open"
+  "gh api 'repos/{owner}/{repo}/issues/5/comments' -f body='answered'"
+  "npm test 2>&1 | tail -5"
+  "git log --oneline -5 > log.txt"
+  "git -C . status"
+  "git config --get user.name"
+  "git rebase origin/main"
+  "git add -A && git commit -m 'fix: x' && git push origin agent/11-x"
+  "rg -n gh src"
+  "mkdir -p tools/git"
+  "cd src; ls"
+  "x=1"
+)
+for command in "${plain[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 0 ]] || fail "should allow, got exit $code: $command: $out"
 done
