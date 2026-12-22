@@ -6,8 +6,8 @@
 # branch protection is the real gate.
 #
 # Usage: guard-gates.sh < hook-input.json
-# Exit codes: 0 allowed, 2 blocked (reason on stderr), 1 jq missing (shown,
-# not blocking).
+# Exit codes: 0 allowed, 2 blocked (reason on stderr), also when it can't
+# check the command; 1 jq missing (shown, not blocking).
 set -euo pipefail
 
 if ! command -v jq >/dev/null; then
@@ -20,6 +20,8 @@ input="$(cat)"
 command="$(jq -r '.tool_input.command // ""' <<<"$input")"
 cwd="$(jq -r '.cwd // ""' <<<"$input")"
 [[ -d "$cwd" ]] && cd "$cwd"
+# From here on, a command the guard can't check is blocked, not let through.
+trap 'echo "guard-gates: blocked a command the merge guard could not check." >&2; exit 2' ERR
 
 block() {
   echo "guard-gates: blocked $1. The pr-babysitter agent may not merge, approve, push to the default branch, or force-push outside agent/*. Leave the PR as it is, report it as ready, and ask the owner to merge or approve on GitHub." >&2
@@ -57,7 +59,7 @@ current_branch() {
 # outside quotes, joins backslash-continued lines, drops redirection targets
 # and here-document bodies, and adds the commands inside $(...) and `...`.
 tokenize() {
-  COMMAND="$1" awk '
+  awk '
     function flush_word() {
       if (in_word) {
         if (drop_next) drop_next = 0
@@ -156,9 +158,11 @@ tokenize() {
       flush_segment()
     }
     BEGIN {
-      tokenize(ENVIRON["COMMAND"])
+      # From stdin, since a long command can exceed the environment limit.
+      while ((getline line) > 0) text = text (lines++ ? "\n" : "") line
+      tokenize(text)
       for (k = 1; k <= pending_count; k++) tokenize(pending[k])
-    }'
+    }' <<<"$1"
 }
 
 check_command() {
@@ -181,20 +185,19 @@ check_words() {
         while [[ "${1:-}" == -* ]]; do shift; done
         ;;
       exec | nice | sudo | timeout | env | xargs)
-        local wrapper="$1"
+        # Which options take a value differs between platforms, so check
+        # the command as if it started at each later word. env -S splits
+        # its string into a command of its own.
         shift
-        while [[ "${1:-}" == -* ]]; do
-          case "$wrapper $1" in
-            "exec -a" | "nice -n" | "timeout -s" | "timeout -k" | "timeout --signal" | "timeout --kill-after" | \
-              "sudo -u" | "sudo -g" | "sudo -U" | "sudo -C" | "sudo -h" | "sudo -p" | "sudo -r" | "sudo -t" | "sudo -D" | \
-              "env -u" | "env --unset" | "env -C" | "env --chdir" | \
-              "xargs -I" | "xargs -n" | "xargs -P" | "xargs -L" | "xargs -d" | "xargs -E" | "xargs -s" | "xargs -a")
-              shift 2 || shift ;;
-            *) shift ;;
+        local words=("$@") k
+        for ((k = 0; k < ${#words[@]}; k++)); do
+          case "${words[k]}" in
+            -S | --split-string) check_command "${words[k + 1]:-}" ;;
+            --split-string=*) check_command "${words[k]#*=}" ;;
           esac
+          check_words "${words[@]:k}"
         done
-        # timeout's first operand is the duration.
-        [[ "$wrapper" == timeout ]] && { shift || true; }
+        return 0
         ;;
       *) break ;;
     esac
@@ -236,7 +239,7 @@ check_gh() {
       for arg in "${args[@]}"; do
         case "$arg" in
           --approve | -a) block "an approving review" ;;
-          --approve=*) [[ "${arg#*=}" == false ]] || block "an approving review" ;;
+          --approve=* | -a=*) [[ "${arg#*=}" == false ]] || block "an approving review" ;;
           --*) ;;
           -*)
             # Bundled short flags such as -ab: -a counts until a flag that
@@ -255,18 +258,29 @@ check_gh() {
 # gh api: merges through REST or GraphQL, approving reviews, and updates to
 # the default branch's ref. The body is the fields plus any --input file, or
 # the whole command when --input reads stdin.
+# A file gh would send, which the guard has to read to check it.
+readable() {
+  [[ -f "$1" && -r "$1" ]] || block "a gh api call with a file the merge guard can't read ($1)"
+}
+
 check_api() {
-  local args=("$@") i arg endpoint="" seen_api=0 method="" writes=0 input="" body fields=() field
+  local args=() i arg endpoint="" seen_api=0 method="" writes=0 input="" body fields=() field
+  # gh takes any flag's value after =, so --input=x and -f=x become two words.
+  for arg in "$@"; do
+    if [[ "$arg" =~ ^(--[A-Za-z][A-Za-z-]*|-[A-Za-z])=(.*)$ ]]; then
+      args+=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
+    else
+      args+=("$arg")
+    fi
+  done
   for ((i = 0; i < ${#args[@]}; i++)); do
     arg="${args[i]}"
     case "$arg" in
       -X | --method) method="${args[i + 1]:-}"; i=$((i + 1)) ;;
       -X*) method="${arg#-X}" ;;
-      --method=*) method="${arg#*=}" ;;
       -f | -F | --field | --raw-field) writes=1; fields+=("${args[i + 1]:-}"); i=$((i + 1)) ;;
       # gh also takes the value attached: -fkey=value, --field=key=value.
       -f?* | -F?*) writes=1; fields+=("${arg:2}") ;;
-      --field=* | --raw-field=*) writes=1; fields+=("${arg#*=}") ;;
       --input) input="${args[i + 1]:-}"; writes=1; i=$((i + 1)) ;;
       -H | --header | -q | --jq | -t | --template | --hostname | --cache | -p | --preview | -R | --repo) i=$((i + 1)) ;;
       -*) ;;
@@ -281,12 +295,18 @@ check_api() {
   done
   body="${args[*]}"
   # -F key=@file reads the value from a file.
-  for field in ${fields[@]+"${fields[@]}"}; do
-    [[ "$field" == *=@?* && -r "${field#*=@}" ]] && body+=" $(cat "${field#*=@}")"
+  for ((i = 0; i < ${#fields[@]}; i++)); do
+    field="${fields[i]}"
+    if [[ "$field" == *=@?* && -e "${field#*=@}" ]]; then
+      readable "${field#*=@}"
+      fields[i]="${field%%=*}=$(cat "${field#*=@}")"
+      body+=" ${fields[i]}"
+    fi
   done
   if [[ "$input" == - ]]; then
     body+=" $command"
-  elif [[ -n "$input" && -r "$input" ]]; then
+  elif [[ -n "$input" && -e "$input" ]]; then
+    readable "$input"
     body+=" $(cat "$input")"
   fi
   method="$(tr '[:lower:]' '[:upper:]' <<<"$method")"
