@@ -207,7 +207,12 @@ check_words() {
   while [[ $# -gt 0 ]]; do
     if [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then shift; continue; fi
     case "${1##*/}" in
-      '!' | '{' | '}' | then | do | else | elif | if | while | until | time | command | builtin | nohup) shift ;;
+      command)
+        # command -v and -V only look a name up.
+        [[ "${2:-}" != -v && "${2:-}" != -V ]] || return 0
+        shift
+        ;;
+      '!' | '{' | '}' | then | do | else | elif | if | while | until | time | builtin | nohup) shift ;;
       timeout)
         shift
         if [[ "${1:-}" =~ ^[0-9.]+[smhd]?$ ]]; then shift; fi
@@ -254,6 +259,9 @@ check_words() {
         fi
       done
       ;;
+    # These never run their arguments, so naming gh or git is only a lookup.
+    which | type | whereis | ls | file | stat | realpath | readlink | basename | dirname | \
+      echo | printf | test | '[' | '[[' | grep | cat | head | tail | wc) ;;
     *) hidden_tool "$@" ;;
   esac
   return 0
