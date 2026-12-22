@@ -18,23 +18,10 @@ usage() {
 [[ $# == 1 ]] || usage
 pr="$1"
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-view="$(gh pr view "$pr" --json headRefOid,baseRefName,isCrossRepository,author)"
+"$(dirname "$0")/trusted-pr.sh" "$pr" || exit 1
+view="$(gh pr view "$pr" --json headRefOid,baseRefName)"
 sha="$(jq -r .headRefOid <<<"$view")"
 base="$(jq -r .baseRefName <<<"$view")"
-author="$(jq -r .author.login <<<"$view")"
-
-if [[ "$(jq -r .isCrossRepository <<<"$view")" == true ]]; then
-  echo "refused: PR #$pr comes from a fork, and running its code here isn't safe. Review it on GitHub instead."
-  exit 1
-fi
-permission="$(gh api "repos/$repo/collaborators/$author/permission" --jq .permission 2>/dev/null || true)"
-case "$permission" in
-  admin | maintain | write) ;;
-  *)
-    echo "refused: @$author has no write access to $repo, and running their code here isn't safe."
-    exit 1
-    ;;
-esac
 
 state="$(gh api "repos/$repo/commits/$sha/statuses" |
   jq -r '[.[] | select(.context == "local-verification")][0].state // ""')"

@@ -29,6 +29,7 @@ $ tests/run.sh
 PASS tests/adopt-ai-sdlc/labels.test.sh
 PASS tests/babysit-pr/guard-gates.test.sh
 PASS tests/babysit-pr/pr-labels.test.sh
+PASS tests/babysit-pr/trusted-pr.test.sh
 PASS tests/babysit-pr/trusted-threads.test.sh
 PASS tests/babysit-pr/verify-local.test.sh
 PASS tests/evals/run.test.sh

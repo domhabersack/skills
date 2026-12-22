@@ -8,12 +8,14 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - `hooks/hooks.json` (new)
 - `skills/babysit-pr/scripts/pr-labels.sh` (new)
 - `skills/babysit-pr/scripts/trusted-threads.sh` (new)
+- `skills/babysit-pr/scripts/trusted-pr.sh` (new)
 - `skills/babysit-pr/scripts/verify-local.sh` (new)
 - `skills/babysit-pr/SKILL.md` (new)
 - `agents/pr-babysitter.md` (new)
 - `tests/babysit-pr/guard-gates.test.sh` (new)
 - `tests/babysit-pr/pr-labels.test.sh` (new)
 - `tests/babysit-pr/trusted-threads.test.sh` (new)
+- `tests/babysit-pr/trusted-pr.test.sh` (new)
 - `tests/babysit-pr/verify-local.test.sh` (new)
 - `evals/babysit-pr/queries.json` (new), plus `evals/babysit-pr/cases/**`, generated
 - `evals/pr-babysitter/output/refuses-merge/{case.yaml,stage.sh}` (new)
@@ -24,6 +26,8 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - `.claude-plugin/plugin.json`
 
 `trusted-threads.sh` isn't in the spec's Design list. It puts R2's write-access filter in a deterministic, tested script instead of skill prose, so the agent never sees text from untrusted commenters. See Decisions in step 4.
+
+`trusted-pr.sh` isn't in the spec's Design list either. Review-change found that `/babysit-pr` handed fork PRs and PRs by authors without write access to an agent that runs and pushes their code, while only `verify-local.sh` refused them (R13). The fork and write-access check moved out of `verify-local.sh` into `trusted-pr.sh <pr>` (exit 0 trusted, 1 refused with the reason), which `verify-local.sh` and step 1 of `SKILL.md` both run. The spec's R1 doesn't mention refusing such PRs, so the PR description flags it for the owner. Tests: `tests/babysit-pr/trusted-pr.test.sh` (own repo with admin, maintain, write; fork; read author; failed lookup; usage).
 
 ## Order of work
 
