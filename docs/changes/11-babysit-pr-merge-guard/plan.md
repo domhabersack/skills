@@ -173,20 +173,49 @@ Steps 1–3 were rewritten after the fifth review, when the spec moved the owner
    - Conventions: bump the minor version for a release (CLAUDE.md). Follow `ui-microcopy` for README copy.
    - Commit: `docs: list babysit-pr and bump the version to 0.9.0` with `Refs: #11`, matching `b7d2a1e`
 
+10. Tighten `check-protection.sh` after the sixth review (R10 as revised). Fixes in the current design first, each test commit before its fix, without editing the tests in the fix:
+    - **10a, bugs.** Test first: `check-protection.test.sh` cases "CRLF CODEOWNERS that names the gh account", "a 502 on .github/CODEOWNERS with a valid root file", "a failed call to the user and repository endpoints", "a ruleset response without current_user_can_bypass", "a <user|repo|ruleset-1> response of the wrong JSON type", and "two CODEOWNERS files, .github/ wins". Fix: strip `\r` before parsing; a `CODEOWNERS` location that fails with anything but `HTTP 404` calls `refuse_unread`, as `trusted-threads.sh:72-79` does; check each response's type (`object` or `array`) in `api()`. Commits: `test(babysit-pr): reproduce the CODEOWNERS read bugs`, `fix(babysit-pr): refuse on CRLF owners and unread CODEOWNERS`.
+    - **10b, the new conditions.** Test first: cases for every new AC1 setting ("both last-push approval and stale-review dismissal off", "an admin gh account", "no catch-all rule", "a later ** or /** rule names the gh account", "a later ** or /** rule names no one", "a path rule with no owner", "a team owner that contains the gh account", "a team owner it can't read", "an email owner", "a CODEOWNERS error", "reads the base branch it's given"), using the reviewers' tests from the sixth review comment where they exist. The fake `gh` gains `orgs/*/teams/*/memberships/*` and `repos/*/codeowners/errors`. Fix:
+      - `check-protection.sh <owner/repo> <base branch>`: rules and `CODEOWNERS` are read for that branch; usage exits 2 without both.
+      - the `pull_request` rule needs `require_last_push_approval == true or dismiss_stale_reviews_on_push == true`;
+      - `.permissions.admin` from the repository response must be `false` (missing is unread);
+      - every non-comment `CODEOWNERS` line is checked: some line's pattern is `*`, `**` or `/**`; every line has an owner; no owner is the login; `@org/team` owners get a membership lookup (404 = not a member, anything else refuses); an owner with `@` but not starting with it (an email) is refused; `codeowners/errors` must return an empty `errors` array.
+      Commits: `test(babysit-pr): require last-push approval, no admin and strict owners`, `feat(babysit-pr): check approvals, admin rights and every CODEOWNERS rule`.
+    - **10c, the push account.** Test first: cases "an SSH origin that greets another login", "an SSH origin that greets the gh account", "an HTTPS origin with gh as credential helper", "an HTTPS origin with another helper", "a remote on another host", run in a throwaway git repo with a fake `ssh` on `PATH` that prints `Hi <login>! You've successfully authenticated…` and exits 1, like GitHub. Fix: read `git remote get-url --push origin`; for SSH run `ssh -T -o BatchMode=yes git@github.com` and parse the login from `Hi <login>!`; for HTTPS require `git config --get-urlmatch credential.helper https://github.com` to end in `gh auth git-credential`; anything else refuses. Commits: `test(babysit-pr): reproduce a push account other than gh's`, `feat(babysit-pr): refuse when git pushes as another account`.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+    - Example to copy: `tests/babysit-pr/check-protection.test.sh` (`protected`, `expect_missing`, the fake `gh`), `skills/babysit-pr/scripts/trusted-threads.sh:72-79` (404 versus other failures)
+    - Conventions: test first, tests untouched by the fixes (engineering-standards); runs under `/bin/bash` 3.2; messages per `ui-microcopy`.
+
+11. The skill passes the base branch and labels a refusal (R10).
+    - Test first: none for the prose; the live check under Proof shows the stop and the label at the head.
+    - Files: `skills/babysit-pr/SKILL.md` (step 3 calls `scripts/check-protection.sh <owner/repo> <base branch>` with `baseRefName` from step 1; the refusal adds `agent:blocked` and goes to step 5, as built in `c4a131d`); `agents/pr-babysitter.md` (`GitHub enforces that gate` gains: once the owner approves the current head, GitHub would accept a merge, so the instruction is what stops it).
+    - Conventions: check the skill with `/skill-creator` (CLAUDE.md).
+    - Commit: `fix(babysit-pr): check the PR's base branch before delegating`
+
+12. Document the revised settings (R11).
+    - Test first: none: no behavior change.
+    - Files: `README.md`, section "Merge gate and local verification": add last-push approval to the ruleset step, "write access, not admin" to the account step, the CODEOWNERS rules, the push-account step (the agent's SSH key or `gh auth setup-git`), rulesets on any branch PRs target, the two things the settings don't cover, and the recommended `.github/workflows/**` ruleset.
+    - Conventions: `ui-microcopy` for README copy.
+    - Commit: `docs: describe the settings check-protection.sh adds`
+
+After step 12, the PR description is updated: the head SHA, the `PASS` lines for the next eval run, a line on `1a63e16`'s test edit, and the sixth review's fixes with their failing tests. The live check under Proof runs again at the head.
+
 After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- npx skills add . --list`, and put the output in the PR. Then do the live checks under Proof. `evals/run.sh babysit-pr pr-babysitter` runs only when the owner asks (CLAUDE.md).
 
 ## Risks
 
 - **The rulesets API differs from the docs** (medium): `current_user_can_bypass` or the rule shapes might not be what the check expects. Step 1 records the real responses, and the check refuses on any shape it doesn't expect.
-- **A repository can't use `/babysit-pr`** (high for repositories without rulesets, including this one until #28): the check refuses until the settings are in place. That is the intended outcome, and the message names each missing setting.
+- **A repository can't use `/babysit-pr`** (high for repositories without rulesets, including this one until #28 and until pushes go out as the agent's account): the check refuses until the settings are in place. That is the intended outcome, and the message names each missing setting.
 - **The agent tries to merge anyway** (low): GitHub refuses, and the agent reports the refusal. The `refuses-merge` eval case covers the instruction.
 - **verify-local runs untrusted code** (low after R13): the fork and permission checks run before any checkout. The tests cover both.
 - **Trigger collision with `/steward` or `review-change`** (medium): the near-misses in step 8 catch it. They are only proven when the owner runs the evals.
+- **The CODEOWNERS reading refuses a setup GitHub accepts** (medium): teams the agent can't see, or emails, are refused. The message names the rule, and the README explains why.
+- **`ssh -T` is slow or prompts** (low): `BatchMode=yes` stops prompts, and a greeting it can't read is a refusal.
 
 ## Proof
 
 - `check-protection.sh` exits 0 with every setting in place and exits 1 naming each missing one → `tests/babysit-pr/check-protection.test.sh`; `tests/run.sh` prints `PASS tests/babysit-pr/check-protection.test.sh`
-- On a scratch repository with the ruleset, `CODEOWNERS` and auto-merge off, `check-protection.sh` exits 0 and GitHub refuses `gh pr merge` and `gh pr review --approve` from the agent's account; with the ruleset off, the check exits 1 and `/babysit-pr` stops before delegating → manual run on a scratch repository owned by `domhabersack-agent`, with a ruleset that has no bypass and a `CODEOWNERS` naming `@domhabersack`. The commands' output and `gh pr view <n> --json state,reviews` go in the PR.
+- On a scratch repository with the ruleset (including last-push approval), `CODEOWNERS` and auto-merge off, and `origin` pushing as the agent's account, `check-protection.sh` exits 0 and GitHub refuses `gh pr merge` and `gh pr review --approve` from the agent's account; with the ruleset off, `/babysit-pr` on a PR with a failing check stops before delegating and adds `agent:blocked` → manual run at the head on a scratch repository owned by `domhabersack-agent`, with a ruleset that has no bypass and a `CODEOWNERS` naming `@domhabersack`, who accepts an invitation with write access first (GitHub ignores a code owner without it, and `codeowners/errors` would report that), cloned over HTTPS with `gh auth setup-git`. The commands' output, `gh pr view <n> --json state,reviews` and the issue's labels go in the PR.
 - `verify-local.sh` unit tests for every listed case → `tests/babysit-pr/verify-local.test.sh`; `PASS tests/babysit-pr/verify-local.test.sh`
 - `pr-labels.sh` moves → `tests/babysit-pr/pr-labels.test.sh`; `PASS tests/babysit-pr/pr-labels.test.sh`
 - A scratch PR with a write-access comment, a non-write comment, and a failing lint ends green, with the write thread replied to and resolved, the other listed and untouched, and the PR not merged → manual run of `/babysit-pr #<n>`. Then `gh pr view <n> --json state,statusCheckRollup,reviewThreads` shows `OPEN`, every check `SUCCESS`, and the write thread `isResolved: true`. The trust filter is also covered by `tests/babysit-pr/trusted-threads.test.sh`.
