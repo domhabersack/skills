@@ -47,14 +47,17 @@ skills.sh only installs skills. Subagents in `agents/` are Claude Code-specific 
 
 ## Merge gate and local verification
 
-`/babysit-pr` acts up to the owner's gate and never passes it, and GitHub enforces that gate. Before it hands a PR to the `pr-babysitter` agent, `skills/babysit-pr/scripts/check-protection.sh` checks that the repository's settings make the owner's approval a requirement for the `gh` account in use, and `/babysit-pr` stops if they don't. A repository admin sets them up once:
+`/babysit-pr` acts up to the owner's gate and never passes it, and GitHub enforces that gate. Before it hands a PR to the `pr-babysitter` agent, `skills/babysit-pr/scripts/check-protection.sh` checks that the settings on the PR's base branch make the owner's approval a requirement for the `gh` account in use, and that `git push` from the clone goes out as that account. `/babysit-pr` stops if they don't. A repository admin sets them up once:
 
-1. Give the agent its own GitHub account with write access. Rulesets can't tell an agent that uses the owner's token from the owner.
-2. Add a ruleset (Settings → Rules → Rulesets) targeting the default branch, with enforcement Active and no bypass for the agent's account, its teams or its role. Turn on "Require a pull request before merging" with at least one required approval and "Require review from Code Owners", plus "Block force pushes" and "Restrict deletions".
-3. Add a `CODEOWNERS` file in `.github/`, the root or `docs/` on the default branch, whose rule for `*` names you and not the agent's account.
+1. Give the agent its own GitHub account with write access, not admin: an admin can change or turn off a ruleset. Rulesets can't tell an agent that uses the owner's token from the owner.
+2. Add a ruleset (Settings → Rules → Rulesets) targeting the default branch and any other branch PRs go into, with enforcement Active and no bypass for the agent's account, its teams or its role. Turn on "Require a pull request before merging" with at least one required approval, "Require review from Code Owners" and "Require approval of the most recent reviewable push" (or "Dismiss stale pull request approvals when new commits are pushed"), plus "Block force pushes" and "Restrict deletions".
+3. Add a `CODEOWNERS` file in `.github/`, the root or `docs/`. It needs a rule for `*`, `**` or `/**`, and every rule must name at least one owner. No rule may name the agent's account, a team the agent is in, or an email address. GitHub must report no errors for the file: an owner without write access counts as an error.
 4. Turn off "Allow auto-merge" (Settings → General), so your approval doesn't merge on the agent's behalf.
+5. Make `git push` use the agent's account: load the agent's SSH key for an SSH `origin`, or run `gh auth setup-git` for an HTTPS one.
 
-A second ruleset that blocks force pushes on every branch except `agent/**` is recommended, but the check doesn't look for it. Run `skills/babysit-pr/scripts/check-protection.sh <owner/repo>` to see what's missing. Rulesets on private repositories need GitHub Pro, Team or Enterprise. `/babysit-pr` also refuses PRs from forks and from authors without write access before the agent checks out their code.
+These settings don't cover everything. Once you approve a PR's current head, GitHub would accept a merge from the agent's account, and only the agent's instructions stop it. A workflow file the agent pushes on its branch runs with the repository's secrets. Two more rulesets are recommended, though the check doesn't look for them: one that blocks force pushes on every branch except `agent/**`, and one that keeps the agent from changing `.github/workflows/**`.
+
+Run `skills/babysit-pr/scripts/check-protection.sh <owner/repo> <branch>` from a clone to see what's missing. Rulesets on private repositories need GitHub Pro, Team or Enterprise. `/babysit-pr` also refuses PRs from forks and from authors without write access before the agent checks out their code.
 
 Some checks must pass before a merge but are too costly for CI, such as model-graded evals. List them under `Before merging:` in the `## Verifying your work` section of `CLAUDE.md`. `/babysit-pr` asks before running them. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
 
