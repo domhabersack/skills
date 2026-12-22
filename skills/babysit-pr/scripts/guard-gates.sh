@@ -27,17 +27,14 @@ block() {
 }
 
 # The default branch: origin/HEAD, else what the remote says, else main.
-default_branch_cache=""
 default_branch() {
-  if [[ -z "$default_branch_cache" ]]; then
-    default_branch_cache="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
-    default_branch_cache="${default_branch_cache#origin/}"
-    [[ -n "$default_branch_cache" ]] ||
-      default_branch_cache="$(GIT_TERMINAL_PROMPT=0 git ls-remote --symref origin HEAD 2>/dev/null |
-        awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }' || true)"
-    default_branch_cache="${default_branch_cache:-main}"
-  fi
-  echo "$default_branch_cache"
+  local branch
+  branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  branch="${branch#origin/}"
+  [[ -n "$branch" ]] ||
+    branch="$(GIT_TERMINAL_PROMPT=0 git ls-remote --symref origin HEAD 2>/dev/null |
+      awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }' || true)"
+  echo "${branch:-main}"
 }
 
 # The branch a push without a refspec pushes: the one an earlier
