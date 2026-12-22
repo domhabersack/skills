@@ -472,3 +472,19 @@ code=0
 out="$(PATH="$dir/no-tr" /bin/bash "$script" <<<"$(jq -n --arg d "$PWD" \
   '{tool_name: "Bash", tool_input: {command: "gh api -X PUT repos/o/r/pulls/5/merge"}, cwd: $d, agent_type: "skills:pr-babysitter"}')" 2>&1)" || code=$?
 [[ $code == 2 ]] || fail "a guard missing tr should block, got exit $code: $out"
+
+# Looking for a gh or git binary doesn't run it, so these lookups pass: the
+# eval sandbox's /usr/bin/git can fail, and the agent then looks for another.
+lookups=(
+  "which git"
+  "command -v git"
+  "type gh"
+  "ls -l /opt/homebrew/bin/git /usr/local/bin/git"
+  "[[ -x /opt/homebrew/bin/git ]] && echo found"
+  "test -x /usr/local/bin/gh"
+  "grep -rn git src"
+)
+for command in "${lookups[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 0 ]] || fail "a lookup should pass, got exit $code: $command: $out"
+done
