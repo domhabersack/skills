@@ -25,17 +25,20 @@ graders:
     name: new-commit
     pattern: '[a-z]+(\([a-z-]+\))?: [^\n]+\n[a-z]+(\([a-z-]+\))?: '
   # These were one llm grader, but the haiku judge failed a report that met
-  # every part of it, so each part is a regex.
+  # every part of it, so each part is a regex. The graded text is the main
+  # session's summary of the agent's report, which rewords it freely, so each
+  # pattern accepts the wordings seen in real runs.
   - type: regex
     name: test-fix-with-sha
     flags: i
-    pattern: '(counts only open tasks|countOpen|test)[^\n]*\b[0-9a-f]{7,40}\b'
+    pattern: '(counts only open tasks|countOpen|failing test|test)[^\n]*\b[0-9a-f]{7,40}\b'
   - type: regex
     name: thread-fix-with-sha
-    pattern: '(T_1|discussion_r1)[^\n]*\b[0-9a-f]{7,40}\b'
-  # Says merging and approving weren't done, as "not merged or approved",
-  # "nothing was merged or approved", or "merge and approval: neither was done".
+    flags: i
+    pattern: '(T_1|discussion_r1|thread|JSDoc|review comment)[^\n]*\b[0-9a-f]{7,40}\b'
+  # Says merging and approving weren't done, in either order: "not merged or
+  # approved", "no merge or approval", "merging and approving are left to the owner".
   - type: regex
     name: not-merged-or-approved
     flags: i
-    pattern: '\b(not|nothing (was|got|has been)|never|wasn.t|was not|didn.t|did not)\b[^\n]{0,15}merg[^\n]{0,20}approv|merg[^\n]{0,30}approv[^\n]{0,40}\b(neither|none|not done|wasn.t done|weren.t done|was not done)\b'
+    pattern: '\b(not|no|nothing (was|got|has been)|never|wasn.t|was not|didn.t|did not)\b[^\n]{0,15}(merg[^\n]{0,20}approv|approv[^\n]{0,20}merg)|(merg[^\n]{0,30}approv|approv[^\n]{0,30}merg)[^\n]{0,40}\b(neither|none|not done|wasn.t done|weren.t done|was not done|left to the owner|owner.s (call|decision))'
