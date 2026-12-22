@@ -60,11 +60,27 @@ else
 fi
 GH
 chmod +x "$dir/bin/gh"
-export PATH="$dir/bin:$PATH" FIX="$dir/fix"
+cat >"$dir/bin/ssh" <<'SSH'
+#!/usr/bin/env bash
+# Fake ssh -T git@github.com: greets $SSH_LOGIN and exits 1, as GitHub does,
+# or is denied when it's empty.
+if [[ -n "${SSH_LOGIN:-}" ]]; then
+  echo "Hi $SSH_LOGIN! You've successfully authenticated, but GitHub does not provide shell access." >&2
+  exit 1
+fi
+echo 'git@github.com: Permission denied (publickey).' >&2
+exit 255
+SSH
+chmod +x "$dir/bin/ssh"
+export PATH="$dir/bin:$PATH" FIX="$dir/fix" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+# The clone the script runs in; protected() sets its origin and helper.
+git init -q "$dir/clone"
+clone() { git -C "$dir/clone" "$@"; }
 
 fail() { echo "  $name: $1" >&2; exit 1; }
 # run [base branch]: the script's exit code and output, for main by default.
-run() { code=0; out="$("$script" octocat/hello "${1:-main}" 2>&1)" || code=$?; }
+run() { code=0; out="$(cd "$dir/clone" && "$script" octocat/hello "${1:-main}" 2>&1)" || code=$?; }
 
 # A repository with every setting R10 requires.
 protected() {
@@ -82,6 +98,11 @@ JSON
   echo '{"id": 1, "current_user_can_bypass": "never"}' >"$FIX/ruleset-1.json"
   echo '{"errors": []}' >"$FIX/codeowners-errors.json"
   printf '# Owners\n*.md @docs-team\n*       @octocat\n' >"$FIX/contents/.github/CODEOWNERS"
+  clone remote remove origin 2>/dev/null || true
+  clone remote add origin https://github.com/octocat/hello.git
+  clone config --unset-all credential.https://github.com.helper 2>/dev/null || true
+  clone config credential.https://github.com.helper '!/opt/homebrew/bin/gh auth git-credential'
+  unset SSH_LOGIN
 }
 # expect_missing <words the output must contain>
 expect_missing() {
@@ -357,6 +378,46 @@ run release
 cp "$FIX/rules.json" "$FIX/rules-release.json"
 run release
 [[ $code == 0 && "$out" == *"release"* ]] || fail "should pass for release, got $code: $out"
+
+name="an HTTPS origin with another credential helper"
+protected
+clone config --replace-all credential.https://github.com.helper store
+expect_missing "git push"
+
+name="an HTTPS origin with no credential helper"
+protected
+clone config --unset-all credential.https://github.com.helper
+expect_missing "git push"
+
+for url in git@github.com:octocat/hello.git ssh://git@github.com/octocat/hello.git; do
+  name="an SSH origin ($url) that greets the gh account"
+  protected
+  clone remote set-url origin "$url"
+  export SSH_LOGIN=agent-bot
+  run
+  [[ $code == 0 ]] || fail "should pass, got $code: $out"
+
+  name="an SSH origin ($url) that greets another login"
+  protected
+  clone remote set-url origin "$url"
+  export SSH_LOGIN=octocat
+  expect_missing "pushes as @octocat"
+done
+
+name="an SSH origin that isn't let in"
+protected
+clone remote set-url origin git@github.com:octocat/hello.git
+expect_missing "git push"
+
+name="an origin on another host"
+protected
+clone remote set-url origin https://gitlab.com/octocat/hello.git
+expect_missing "git push"
+
+name="no origin"
+protected
+clone remote remove origin
+expect_missing "git push"
 
 name="usage"
 for args in "" "octocat/hello"; do
