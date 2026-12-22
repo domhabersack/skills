@@ -213,3 +213,17 @@ sed -i.bak "s/$sha/$other/" "$PRVIEW"
 run
 [[ $code == 1 && "$out" == *"moved past"* ]] || fail "should stop when the PR head differs from the fetched ref, got $code: $out"
 [[ ! -s "$CALLS" && ! -e "$MARK" ]] || fail "should post and run nothing"
+
+# GitHub rejects comment bodies over 65536 characters, which would leave the
+# status posted and no comment (R19). Long output lines from several commands
+# must still fit.
+name="long output lines"
+wide='for i in $(seq 1 50); do printf "%02000d\n" 0; done'
+claude "$dir/wide.md" "$wide" "$wide"
+setup "$dir/wide.md"
+run
+[[ $code == 0 ]] || fail "should succeed: $out"
+[[ -e "$COMMENT" ]] || fail "should post a comment: $out"
+[[ "$(wc -c <"$COMMENT" | tr -d ' ')" -le 65536 ]] ||
+  fail "the comment should fit GitHub's 65536-character limit, got $(wc -c <"$COMMENT" | tr -d ' ')"
+grep -q '^\$ for i' "$COMMENT" || fail "the comment should still list the commands"
