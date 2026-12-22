@@ -24,13 +24,16 @@ refuse_unread() {
   exit 1
 }
 
-# api <what> <endpoint>: the response, or a refusal when the call fails or the
-# response isn't JSON. gh prints the error body on stdout even when it fails,
-# so the exit code decides.
+err="$(mktemp)"
+trap 'rm -f "$err"' EXIT
+
+# api <what> <endpoint> [object|array]: the response, or a refusal when the
+# call fails or the response isn't JSON of that type (object by default). gh
+# prints the error body on stdout even when it fails, so the exit code decides.
 api() {
   local response
   response="$(gh api "$2" 2>/dev/null)" || refuse_unread "$1"
-  jq -e . >/dev/null 2>&1 <<<"$response" || refuse_unread "$1"
+  jq -e --arg type "${3:-object}" 'type == $type' >/dev/null 2>&1 <<<"$response" || refuse_unread "$1"
   printf '%s\n' "$response"
 }
 
@@ -43,8 +46,7 @@ branch="$(jq -r '.default_branch // empty' <<<"$repository")"
 [[ -n "$branch" ]] || refuse_unread "the default branch"
 auto_merge="$(jq -r '.allow_auto_merge' <<<"$repository")"
 
-rules="$(api "the default branch's rules" "repos/$repo/rules/branches/$branch?per_page=100")"
-jq -e 'type == "array"' >/dev/null <<<"$rules" || refuse_unread "the default branch's rules"
+rules="$(api "the default branch's rules" "repos/$repo/rules/branches/$branch?per_page=100" array)"
 
 missing=()
 
@@ -75,13 +77,16 @@ for id in $(jq -r '[.[] | select(.type == "pull_request" or .type == "non_fast_f
 done
 
 # GitHub reads the first CODEOWNERS it finds, in this order; within it, the
-# last matching rule wins.
+# last matching rule wins. Only a 404 means a location has no file: after any
+# other failure, the file GitHub uses is unknown.
 codeowners=""
 for path in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
-  if response="$(gh api "repos/$repo/contents/$path?ref=$branch" 2>/dev/null)"; then
+  if response="$(gh api "repos/$repo/contents/$path?ref=$branch" 2>"$err")"; then
     codeowners="$(jq -r '.content | gsub("\n"; "") | @base64d' <<<"$response")" || refuse_unread "$path"
+    codeowners="${codeowners//$'\r'/}"
     break
   fi
+  grep -q 'HTTP 404' "$err" || refuse_unread "$path"
 done
 if [[ -z "$codeowners" ]]; then
   missing+=("a CODEOWNERS file on $branch, in .github/, the root or docs/, naming the owner for *")
