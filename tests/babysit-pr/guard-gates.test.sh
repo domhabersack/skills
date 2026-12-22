@@ -463,3 +463,12 @@ code=0
 out="$(PATH="$dir/broken-awk:$PATH" "$script" <<<"$(jq -n --arg d "$PWD" \
   '{tool_name: "Bash", tool_input: {command: "gh pr merge 5"}, cwd: $d, agent_type: "skills:pr-babysitter"}')" 2>&1)" || code=$?
 [[ $code == 2 ]] || fail "a guard whose awk fails should block, got exit $code: $out"
+
+# A tool the guard needs while checking is missing (here tr): the error trap
+# blocks instead of letting the call through with exit 127.
+mkdir "$dir/no-tr"
+for tool in jq git awk cat head; do ln -s "$(command -v "$tool")" "$dir/no-tr/$tool"; done
+code=0
+out="$(PATH="$dir/no-tr" /bin/bash "$script" <<<"$(jq -n --arg d "$PWD" \
+  '{tool_name: "Bash", tool_input: {command: "gh api -X PUT repos/o/r/pulls/5/merge"}, cwd: $d, agent_type: "skills:pr-babysitter"}')" 2>&1)" || code=$?
+[[ $code == 2 ]] || fail "a guard missing tr should block, got exit $code: $out"
