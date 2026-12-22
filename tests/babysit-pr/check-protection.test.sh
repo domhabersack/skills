@@ -10,8 +10,9 @@ trap 'rm -rf "$dir"' EXIT
 mkdir "$dir/bin"
 cat >"$dir/bin/gh" <<'GH'
 #!/usr/bin/env bash
-# Fake gh api. A missing fixture fails like GitHub's 404: exit 1, with the
-# error JSON on stdout, as the real gh does.
+# Fake gh api. A missing fixture fails like GitHub's 404, and a fixture
+# path with .502 appended fails like a server error: exit 1, with the error
+# JSON on stdout and the status on stderr, as the real gh does.
 [[ "$1" == api ]] || { echo "unexpected: gh $*" >&2; exit 1; }
 case "$2" in
   user) file="$FIX/user.json" ;;
@@ -21,6 +22,11 @@ case "$2" in
   "repos/octocat/hello/contents/"*"?ref=main")
     path="${2#repos/octocat/hello/contents/}"
     path="${path%\?ref=main}"
+    if [[ -f "$FIX/contents/$path.502" ]]; then
+      echo '{"message":"Server Error","status":"502"}'
+      echo 'gh: Server Error (HTTP 502)' >&2
+      exit 1
+    fi
     if [[ -f "$FIX/contents/$path" ]]; then
       printf '{"content": "%s"}\n' "$(base64 <"$FIX/contents/$path" | fold -w 60)"
       exit 0
@@ -33,6 +39,7 @@ if [[ -f "$file" ]]; then
   cat "$file"
 else
   echo '{"message":"Not Found","status":"404"}'
+  echo 'gh: Not Found (HTTP 404)' >&2
   exit 1
 fi
 GH
@@ -192,6 +199,49 @@ protected
 rm "$FIX/ruleset-1.json"
 run
 [[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+name="CODEOWNERS with CRLF endings that names the gh account"
+protected
+printf '* @octocat @agent-bot\r\n' >"$FIX/contents/.github/CODEOWNERS"
+expect_missing "names @agent-bot"
+
+name="a server error on .github/CODEOWNERS with a valid root file"
+protected
+mv "$FIX/contents/.github/CODEOWNERS" "$FIX/contents/CODEOWNERS"
+touch "$FIX/contents/.github/CODEOWNERS.502"
+run
+[[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+name="two CODEOWNERS files, .github/ wins"
+protected
+printf '* @agent-bot\n' >"$FIX/contents/CODEOWNERS"
+run
+[[ $code == 0 ]] || fail "should read only .github/CODEOWNERS, got $code: $out"
+printf '* @agent-bot\n' >"$FIX/contents/.github/CODEOWNERS"
+printf '* @octocat\n' >"$FIX/contents/CODEOWNERS"
+expect_missing "names @agent-bot"
+
+for fixture in user repo; do
+  name="a failed call to the $fixture endpoint"
+  protected
+  rm "$FIX/$fixture.json"
+  run
+  [[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+done
+
+name="a ruleset response without current_user_can_bypass"
+protected
+echo '{"id": 1}' >"$FIX/ruleset-1.json"
+run
+[[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+for fixture in user repo ruleset-1; do
+  name="a $fixture response of the wrong JSON type"
+  protected
+  echo '[]' >"$FIX/$fixture.json"
+  run
+  [[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+done
 
 name="usage"
 code=0
