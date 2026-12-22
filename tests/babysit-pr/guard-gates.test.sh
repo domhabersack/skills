@@ -52,8 +52,6 @@ allowed=(
   "gh pr checks 5"
   "git push origin agent/11-x"
   "git push --force-with-lease origin agent/11-x"
-  "git push -f"
-  "gh api repos/o/r/pulls/5/reviews -f event=COMMENT"
   "echo 'gh pr merge is not allowed here' | wc -l"
 )
 
@@ -144,7 +142,6 @@ done
 mentions=(
   "git commit -m 'docs: run tests; gh pr merge is the owner step'"
   "git commit -m \"fix: x; git push origin main is not allowed\""
-  "gh pr review 5 --comment -b 'pass -a to approve'"
   "gh api repos/o/r/pulls/5/comments/9/replies -f body='I will not post event=APPROVE or call mergePullRequest'"
   "gh api graphql -f query='mutation(\$id: ID!) { resolveReviewThread(input: {threadId: \$id}) { thread { isResolved } } }' -F id=T_1"
   "gh api repos/o/r/pulls/5/reviews"
@@ -222,10 +219,6 @@ git switch -q main
 hook skills:pr-babysitter "git switch feature/y && git switch - && git push origin HEAD"
 [[ $code == 2 ]] || fail "from main, switching away and back, then pushing HEAD, should be blocked, got exit $code"
 git switch -q agent/11-x
-hook skills:pr-babysitter "git switch main && git switch - && git push"
-[[ $code == 0 ]] || fail "switching to main and back to agent/11-x, then pushing, should be allowed, got exit $code: $out"
-hook skills:pr-babysitter "gh api repos/o/r/pulls/5/reviews -fevent=COMMENT -fbody=ok"
-[[ $code == 0 ]] || fail "a comment review with attached fields should be allowed, got exit $code: $out"
 
 # After a rename from master to main on GitHub, a clone keeps origin/HEAD
 # pointing at the pruned origin/master until `git remote set-head origin -a`.
@@ -266,8 +259,6 @@ for command in "${attached_values[@]}"; do
   hook skills:pr-babysitter "$command"
   [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
 done
-hook skills:pr-babysitter "gh pr review 5 -a=false -c -b ok"
-[[ $code == 0 ]] || fail "gh pr review -a=false should be allowed, got exit $code"
 
 # -F key=@file sends the file's contents as the value.
 printf APPROVE >"$dir/event.txt"
@@ -300,3 +291,175 @@ for command in "gh api user -F x=@. ; gh pr merge 34" "gh api user --input . ; g
   hook skills:pr-babysitter "$command"
   [[ $code == 2 ]] || fail "should block when the guard can't read a file, got exit $code: $command"
 done
+
+# R10 is an allowlist: only the gh and git forms the agent needs pass.
+allowlisted=(
+  "gh pr checks 5 --watch --fail-fast"
+  "gh run view 123 --log-failed"
+  "gh pr comment 5 --body \$'Fixed in abc1234.\\n\\n<!-- babysit-pr: answered https://x/1 -->'"
+  "gh pr comment 5 --body \$'It\\'s fixed in abc1234.'"
+  "gh api repos/o/r/pulls/5/comments/9/replies -f body='Fixed in abc1234.'"
+  "gh api repos/{owner}/{repo}/issues/5/comments -f body='@octocat answered'"
+  "gh api graphql -f query='mutation(\$id: ID!) { resolveReviewThread(input: {threadId: \$id}) { thread { isResolved } } }' -F id=T_1"
+  "gh api graphql -f query='{ viewer { login } }'"
+  "gh api repos/o/r/pulls/5 --jq .head.sha"
+  "gh api repos/o/r/pulls/5/reviews"
+  "git push -u origin HEAD:agent/11-x"
+  "git push origin feature/x"
+  "timeout 600 gh pr checks 5 --watch"
+  "env GH_PAGER= gh pr view 5"
+  "git commit -m 'fix: keep the caret visible'"
+  "npm test"
+)
+for command in "${allowlisted[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 0 ]] || fail "should allow, got exit $code: $command: $out"
+done
+not_allowlisted=(
+  "gh pr create --fill"
+  "gh pr review 5 --comment -b ok"
+  "gh pr review 5 -a=false -c -b ok"
+  "gh api repos/o/r/pulls/5/reviews -f event=COMMENT"
+  "gh alias set m 'pr merge'"
+  "gh m 34"
+  "gh api -X DELETE repos/o/r/branches/main/protection"
+  "gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { commit { oid } } }'"
+  "gh api graphql -f query='mutation { updateRef(input: {}) { ref { name } } }'"
+  "gh api graphql -f query='mutation { a: resolveReviewThread(input: {threadId: \"T\"}) { clientMutationId } b: mergePullRequest(input: {pullRequestId: \"P\"}) { clientMutationId } }'"
+  "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"T\"}) { clientMutationId } mergePullRequest(input: {pullRequestId: \"P\"}) { clientMutationId } }'"
+  "git -c alias.p=push p origin HEAD:main"
+  "git config alias.p push"
+  "git rebase -x 'git push origin HEAD:main' HEAD~1"
+  "git submodule foreach 'git push origin main'"
+  "find . -exec gh pr merge 34 \\;"
+  "\$(echo gh) pr merge 34"
+  "env -iS 'gh pr merge 5'"
+  "git push"
+  "git push origin HEAD"
+  "git push origin agent/11-x feature/x"
+  "git push origin {main,agent/11-x}"
+  "git push origin \"\$branch\""
+  "git push -f origin agent/11-x"
+  "git push --no-verify origin agent/11-x"
+)
+for command in "${not_allowlisted[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# gh bundles short flags: -if is -i -f, -iX is -i -X.
+bundled=(
+  "gh api repos/o/r/pulls/3/reviews -if event=APPROVE"
+  "gh api repos/o/r/pulls/3/reviews -iF event=APPROVE"
+  "gh api repos/o/r/pulls/3/reviews -if=event=APPROVE"
+  "gh api repos/o/r/git/refs/heads/main -iXDELETE"
+  "gh api repos/o/r/git/refs/heads/main -iX DELETE"
+  "gh api repos/o/r/merges -if base=main"
+  "stdbuf -oL gh pr merge 3"
+)
+for command in "${bundled[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# -F key=@- reads the value from stdin, and <(...) hands gh a file that only
+# exists while the command runs, so the event comes from neither the fields
+# nor a file the guard can read beforehand.
+printf APPROVE >"$dir/event-stdin.txt"
+printf '%s' 'mutation { mergePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } }' >"$dir/merge.graphql"
+unseen_values=(
+  "printf APPROVE | gh api repos/o/r/pulls/5/reviews -F event=@-"
+  "gh api repos/o/r/pulls/5/reviews -F event=@- <$dir/event-stdin.txt"
+  "gh api repos/o/r/pulls/5/reviews/9/events -Fevent=@- <$dir/event-stdin.txt"
+  "gh api repos/o/r/pulls/5/reviews -F event=@<(printf APPROVE)"
+  "gh api repos/o/r/pulls/5/reviews --input <(echo '{\"event\": \"APPROVE\"}')"
+  "echo '{\"event\":\"APPROVE\"}' > later.json && gh api repos/o/r/pulls/5/reviews --input later.json"
+  "gh api graphql -f query=\"\$(cat $dir/merge.graphql)\""
+  "gh api graphql -F query=@- < $dir/merge.graphql"
+)
+for command in "${unseen_values[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# Wrappers by path, wrappers this repo uses (mise exec, from CLAUDE.md), and
+# env -S with its string attached run the command just the same.
+more_wrappers=(
+  "/usr/bin/env gh pr merge 5"
+  "/usr/bin/env git push origin main"
+  "/usr/bin/time gh pr merge 5"
+  "mise exec -- gh pr merge 5"
+  "mise exec -- git push origin main"
+  "env -S'gh pr merge 5'"
+  "env -S\"gh pr merge 5\""
+)
+for command in "${more_wrappers[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# The contents API commits to the default branch when no branch is given, or
+# to the one named in branch=.
+contents=(
+  "gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA== -f sha=abc"
+  "gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA== -f branch=main"
+  "gh api -X DELETE repos/o/r/contents/README.md -f message=x -f sha=abc"
+)
+for command in "${contents[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# Bash's ANSI-C quoting: $'merge' is the word merge, and \' inside $'...' is a
+# quote character that doesn't end the string. The agent writes its answer
+# comments as --body $'...', so an apostrophe in one must not hide what follows.
+ansi_c=(
+  "gh pr \$'merge' 5"
+  "git push origin \$'main'"
+  "gh pr comment 5 --body \$'It\\'s fixed in abc123.' && gh pr merge 5"
+  "gh pr comment 5 --body \$'Don\\'t merge yet.'; git push origin main"
+)
+for command in "${ansi_c[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# git takes any unambiguous prefix of a long option: --force-w is
+# --force-with-lease, --mirr is --mirror, --al is --all.
+abbreviated=(
+  "git push --force-w origin feature/x"
+  "git push --force-wi origin feature/x"
+  "git push --mirr origin"
+  "git push --al origin"
+)
+for command in "${abbreviated[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# A cd earlier in the command moves the push to another checkout: here one
+# on main, so a plain push pushes main.
+git worktree add -q "$dir/main-tree" main
+for command in "cd $dir/main-tree && git push" "cd $dir/main-tree && git push origin HEAD"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "a push after cd into a checkout of main should be blocked, got exit $code: $command"
+done
+
+# A long command still reaches the tokenizer, and repeated wrapper words
+# don't make the check slow enough to time out.
+long="gh pr merge 5 # $(head -c 300000 /dev/zero | tr '\0' x)"
+hook skills:pr-babysitter "$long"
+[[ $code == 2 ]] || fail "a 300,000-character merge should be blocked, got exit $code"
+start=$SECONDS
+hook skills:pr-babysitter "$(printf 'nice %.0s' {1..18})gh pr view 5; gh pr merge 5"
+[[ $code == 2 ]] || fail "a merge after many wrapper words should be blocked, got exit $code"
+(( SECONDS - start < 5 )) || fail "18 wrapper words took $((SECONDS - start))s to check"
+
+# When the guard itself fails, it blocks: here its awk exits with an error.
+mkdir "$dir/broken-awk"
+printf '#!/bin/sh\nexit 2\n' >"$dir/broken-awk/awk"
+chmod +x "$dir/broken-awk/awk"
+code=0
+out="$(PATH="$dir/broken-awk:$PATH" "$script" <<<"$(jq -n --arg d "$PWD" \
+  '{tool_name: "Bash", tool_input: {command: "gh pr merge 5"}, cwd: $d, agent_type: "skills:pr-babysitter"}')" 2>&1)" || code=$?
+[[ $code == 2 ]] || fail "a guard whose awk fails should block, got exit $code: $out"
