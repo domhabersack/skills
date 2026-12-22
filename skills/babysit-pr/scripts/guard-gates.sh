@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# PreToolUse hook on Bash. Inside the pr-babysitter agent, blocks the commands
-# that pass the owner's gate: merging, approving, pushing to the default
-# branch, and force-pushing outside agent/*. Lets every other session and agent
-# through untouched. It matches command text, so it guards against mistakes;
-# branch protection is the real gate.
+# PreToolUse hook on Bash. Inside the pr-babysitter agent, allows only the gh
+# and git commands the agent needs (spec R10) and blocks every other one, so it
+# can't merge, approve, push to the default branch, or force-push outside
+# agent/*. Commands that run neither gh nor git pass. Lets every other session
+# and agent through untouched. It matches command text, so it guards against
+# mistakes; branch protection is the real gate.
 #
 # Usage: guard-gates.sh < hook-input.json
-# Exit codes: 0 allowed, 2 blocked (reason on stderr), also when it can't
-# check the command; 1 jq missing (shown, not blocking).
+# Exit codes: 0 allowed, 2 blocked (reason on stderr), also when the guard
+# fails while checking; 1 jq missing (shown, not blocking).
 set -euo pipefail
 
 if ! command -v jq >/dev/null; then
@@ -17,47 +18,44 @@ fi
 
 input="$(cat)"
 [[ "$(jq -r '.agent_type // ""' <<<"$input")" == skills:pr-babysitter ]] || exit 0
-command="$(jq -r '.tool_input.command // ""' <<<"$input")"
-cwd="$(jq -r '.cwd // ""' <<<"$input")"
-[[ -d "$cwd" ]] && cd "$cwd"
-# From here on, a command the guard can't check is blocked, not let through.
-trap 'echo "guard-gates: blocked a command the merge guard could not check." >&2; exit 2' ERR
 
 block() {
-  echo "guard-gates: blocked $1. The pr-babysitter agent may not merge, approve, push to the default branch, or force-push outside agent/*. Leave the PR as it is, report it as ready, and ask the owner to merge or approve on GitHub." >&2
+  echo "guard-gates: blocked $1. Inside pr-babysitter only the gh and git commands the agent needs are allowed, and it may not merge, approve, push to the default branch, or force-push outside agent/*. Leave the PR as it is, report it as ready, and ask the owner to merge or approve on GitHub." >&2
   exit 2
 }
+# From here on, a failure anywhere in the checks blocks the command.
+set -E
+trap 'block "a command the merge guard failed to check"' ERR
+
+command="$(jq -r '.tool_input.command // ""' <<<"$input")"
+cwd="$(jq -r '.cwd // ""' <<<"$input")"
+if [[ -d "$cwd" ]]; then cd "$cwd"; fi
+
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 
 # The default branch: origin/HEAD, else what the remote says, else main.
+git_options=()
 default_branch() {
   local branch=""
   # A rename on GitHub leaves origin/HEAD pointing at a pruned branch.
-  git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null &&
-    branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
-  branch="${branch#origin/}"
-  [[ -n "$branch" ]] ||
-    branch="$(GIT_TERMINAL_PROMPT=0 git ls-remote --symref origin HEAD 2>/dev/null |
-      awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }' || true)"
-  echo "${branch:-main}"
-}
-
-# The branch a push without a refspec pushes: the one an earlier
-# `git checkout`/`git switch` in the same command moved to, else HEAD.
-switched_branch=""
-previous_branch=""
-git_options=()
-current_branch() {
-  if [[ -n "$switched_branch" ]]; then
-    echo "$switched_branch"
-  else
-    git ${git_options[@]+"${git_options[@]}"} rev-parse --abbrev-ref HEAD 2>/dev/null || true
+  if git ${git_options[@]+"${git_options[@]}"} rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null; then
+    branch="$(git ${git_options[@]+"${git_options[@]}"} symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
   fi
+  branch="${branch#origin/}"
+  if [[ -z "$branch" ]]; then
+    branch="$(GIT_TERMINAL_PROMPT=0 git ${git_options[@]+"${git_options[@]}"} ls-remote --symref origin HEAD 2>/dev/null |
+      awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }' || true)"
+  fi
+  echo "${branch:-main}"
 }
 
 # Splits a shell command into simple commands, one per line, with words
 # separated by \037 and quotes removed. Splits on ; & | ( ) and newlines
 # outside quotes, joins backslash-continued lines, drops redirection targets
 # and here-document bodies, and adds the commands inside $(...) and `...`.
+# Each shell expansion leaves \036 in its word, so the checks can tell a
+# value written out from one the shell fills in. A process substitution adds
+# a line holding only \036<(.
 tokenize() {
   awk '
     function flush_word() {
@@ -85,6 +83,7 @@ tokenize() {
     # $(...), <(...), >(...) or `...` starting at i: queues its contents and
     # returns the index after it.
     function substitution(s, i,    j) {
+      word = word "\036"; in_word = 1
       if (substr(s, i, 1) == "`") {
         j = index(substr(s, i + 1), "`"); if (!j) j = length(s) - i + 1
         pending[++pending_count] = substr(s, i + 1, j - 1)
@@ -102,11 +101,18 @@ tokenize() {
           if (c == "\047") quote = ""; else word = word (c == "\n" ? " " : c)
           i++; continue
         }
+        if (quote == "a") {
+          # $'...': backslash escapes a character, \n is a newline.
+          if (c == "\\") { word = word (d == "n" || d == "t" ? " " : d); i += 2; continue }
+          if (c == "\047") quote = ""; else word = word (c == "\n" ? " " : c)
+          i++; continue
+        }
         if (quote == "\"") {
           if (c == "\"") { quote = ""; i++; continue }
           if (c == "\\" && d == "\n") { i += 2; continue }
           if (c == "\\" && index("\"\\$`", d)) { word = word d; i += 2; continue }
           if ((c == "$" && d == "(") || c == "`") { i = substitution(s, i); continue }
+          if (c == "$" && d ~ /[A-Za-z0-9_{@*#?$!-]/) { word = word "\036"; i++; continue }
           word = word (c == "\n" ? " " : c); i++; continue
         }
         if (c == "\\") {
@@ -114,6 +120,9 @@ tokenize() {
           i += 2; continue
         }
         if (c == "\047" || c == "\"") { quote = c; in_word = 1; i++; continue }
+        if (c == "$" && d == "\047") { quote = "a"; in_word = 1; i += 2; continue }
+        if (c == "$" && d == "\"") { quote = "\""; in_word = 1; i += 2; continue }
+        if (c == "$" && d ~ /[A-Za-z0-9_{@*#?$!-]/) { word = word "\036"; in_word = 1; i++; continue }
         if (c == " " || c == "\t") { flush_word(); i++; continue }
         if (c == "#" && !in_word) { while (i <= n && substr(s, i, 1) != "\n") i++; continue }
         if ((c == "$" && d == "(") || c == "`") { flush_word(); i = substitution(s, i); continue }
@@ -131,7 +140,7 @@ tokenize() {
           continue
         }
         if (index(";&|()", c)) { flush_segment(); i++; continue }
-        if ((c == "<" || c == ">") && d == "(") { flush_word(); i = substitution(s, i); continue }
+        if ((c == "<" || c == ">") && d == "(") { flush_word(); procsub = 1; i = substitution(s, i); word = ""; in_word = 0; continue }
         if (c == "<" || c == ">") {
           if (in_word && word ~ /^[0-9]+$/) { word = ""; in_word = 0 }
           flush_word()
@@ -162,49 +171,74 @@ tokenize() {
       while ((getline line) > 0) text = text (lines++ ? "\n" : "") line
       tokenize(text)
       for (k = 1; k <= pending_count; k++) tokenize(pending[k])
+      if (procsub) print "\036<("
     }' <<<"$1"
 }
 
 check_command() {
-  local segment words
+  local tokens segment words
+  tokens="$(tokenize "$1")" || block "a command the merge guard couldn't read"
   while IFS= read -r segment; do
+    [[ -n "$segment" ]] || continue
     IFS=$'\037' read -ra words <<<"$segment" || true
-    [[ ${#words[@]} -gt 0 ]] && check_words "${words[@]}"
-  done < <(tokenize "$1")
+    [[ "${words[0]}" != $'\036<(' ]] || block "a process substitution, which the merge guard can't follow"
+    check_words "${words[@]}"
+  done <<<"$tokens"
   return 0
 }
 
-# Skips what can come before a command (assignments, keywords, wrappers such
-# as env, time, or xargs), then checks the command itself.
+# Blocks when gh or git appears among the words, since the guard can't tell
+# how the command in front of them runs it.
+hidden_tool() {
+  local word name
+  for word in "$@"; do
+    name="${word##*/}"
+    if [[ "$name" == gh || "$name" == git ]]; then
+      block "a $name command behind $first, which the merge guard can't follow"
+    fi
+  done
+  return 0
+}
+
+# Skips what can come before a command (assignments, keywords, env with
+# assignments, timeout with a duration), then checks the command itself.
 check_words() {
+  local first=""
   while [[ $# -gt 0 ]]; do
     if [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then shift; continue; fi
-    case "$1" in
-      '!' | '{' | '}' | then | do | else | elif | if | while | until | time | command | builtin | nohup)
+    case "${1##*/}" in
+      '!' | '{' | '}' | then | do | else | elif | if | while | until | time | command | builtin | nohup) shift ;;
+      timeout)
         shift
-        while [[ "${1:-}" == -* ]]; do shift; done
+        if [[ "${1:-}" =~ ^[0-9.]+[smhd]?$ ]]; then shift; fi
         ;;
-      exec | nice | sudo | timeout | env | xargs)
-        # Which options take a value differs between platforms, so check
-        # the command as if it started at each later word. env -S splits
-        # its string into a command of its own.
+      env)
+        first=env
         shift
-        local words=("$@") k
-        for ((k = 0; k < ${#words[@]}; k++)); do
-          case "${words[k]}" in
-            -S | --split-string) check_command "${words[k + 1]:-}" ;;
-            --split-string=*) check_command "${words[k]#*=}" ;;
-          esac
-          check_words "${words[@]:k}"
+        while [[ $# -gt 0 ]]; do
+          if [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+            shift
+          elif [[ "$1" == -* ]]; then
+            # env -S splits a string into a command of its own.
+            if [[ "$1" =~ ^-[A-Za-z]*S || "$1" == --s* ]]; then
+              block "env -S, which the merge guard can't follow"
+            fi
+            # Options can take values, so the command's place is unknown.
+            hidden_tool "$@"
+            shift
+          else
+            break
+          fi
         done
-        return 0
         ;;
       *) break ;;
     esac
   done
   [[ $# -gt 0 ]] || return 0
 
+  first="$1"
   local name="${1##*/}" arg
+  [[ "$first" != *$'\036'* ]] || block "a command whose name comes from a shell expansion"
   shift
   case "$name" in
     gh) check_gh "$@" ;;
@@ -220,12 +254,13 @@ check_words() {
         fi
       done
       ;;
+    *) hidden_tool "$@" ;;
   esac
   return 0
 }
 
 check_gh() {
-  local args=("$@") positional=() i arg flags
+  local args=("$@") positional=() i
   for ((i = 0; i < ${#args[@]}; i++)); do
     case "${args[i]}" in
       -R | --repo | --hostname) i=$((i + 1)) ;;
@@ -233,39 +268,26 @@ check_gh() {
       *) positional+=("${args[i]}") ;;
     esac
   done
-  case "${positional[0]:-} ${positional[1]:-}" in
-    "pr merge") block "gh pr merge" ;;
-    "pr review")
-      for arg in "${args[@]}"; do
-        case "$arg" in
-          --approve | -a) block "an approving review" ;;
-          --approve=* | -a=*) [[ "${arg#*=}" == false ]] || block "an approving review" ;;
-          --*) ;;
-          -*)
-            # Bundled short flags such as -ab: -a counts until a flag that
-            # takes the rest as its value (-b, -F).
-            flags="${arg#-}"
-            [[ "$arg" =~ ^-[a-zA-Z]+$ && "${flags%%[bF]*}" == *a* ]] && block "an approving review"
-            ;;
-        esac
-      done
+  [[ ${#positional[@]} -gt 0 ]] || return 0
+  case "${positional[0]} ${positional[1]:-}" in
+    "pr view" | "pr checks" | "pr diff" | "pr list" | "pr status" | "pr comment" | \
+      "run view" | "run list" | "run watch" | "repo view" | "issue view" | "auth status")
+      return 0
       ;;
   esac
-  [[ "${positional[0]:-}" == api ]] && check_api "${args[@]}"
-  return 0
+  if [[ "${positional[0]}" == api ]]; then
+    check_api "$@"
+    return 0
+  fi
+  block "gh ${positional[0]} ${positional[1]:-}, which isn't on the agent's allowlist"
 }
 
-# gh api: merges through REST or GraphQL, approving reviews, and updates to
-# the default branch's ref. The body is the fields plus any --input file, or
-# the whole command when --input reads stdin.
-# A file gh would send, which the guard has to read to check it.
-readable() {
-  [[ -f "$1" && -r "$1" ]] || block "a gh api call with a file the merge guard can't read ($1)"
-}
-
+# gh api: reads, and three writes: a reply to a review comment, a PR comment,
+# and a GraphQL call whose only mutation is resolveReviewThread. Every field
+# value has to be written out in the command.
 check_api() {
-  local args=() i arg endpoint="" seen_api=0 method="" writes=0 input="" body fields=() field
-  # gh takes any flag's value after =, so --input=x and -f=x become two words.
+  local args=() arg i endpoint="" seen_api=0 method="" fields=() field kind value query="" has_query=0
+  # gh takes any flag's value after =, so -f=x and --method=x become two words.
   for arg in "$@"; do
     if [[ "$arg" =~ ^(--[A-Za-z][A-Za-z-]*|-[A-Za-z])=(.*)$ ]]; then
       args+=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
@@ -277,13 +299,15 @@ check_api() {
     arg="${args[i]}"
     case "$arg" in
       -X | --method) method="${args[i + 1]:-}"; i=$((i + 1)) ;;
-      -X*) method="${arg#-X}" ;;
-      -f | -F | --field | --raw-field) writes=1; fields+=("${args[i + 1]:-}"); i=$((i + 1)) ;;
-      # gh also takes the value attached: -fkey=value, --field=key=value.
-      -f?* | -F?*) writes=1; fields+=("${arg:2}") ;;
-      --input) input="${args[i + 1]:-}"; writes=1; i=$((i + 1)) ;;
+      -X?*) method="${arg#-X}" ;;
+      -f | --raw-field) fields+=("raw:${args[i + 1]:-}"); i=$((i + 1)) ;;
+      -F | --field) fields+=("typed:${args[i + 1]:-}"); i=$((i + 1)) ;;
+      -f?*) fields+=("raw:${arg:2}") ;;
+      -F?*) fields+=("typed:${arg:2}") ;;
+      --input) block "a gh api call with --input, which the merge guard can't read" ;;
       -H | --header | -q | --jq | -t | --template | --hostname | --cache | -p | --preview | -R | --repo) i=$((i + 1)) ;;
-      -*) ;;
+      -i | --include | --paginate | --slurp | --silent | --verbose) ;;
+      -*) block "a gh api call with the flag $arg, which the merge guard doesn't recognize" ;;
       *)
         if [[ $seen_api == 0 && "$arg" == api ]]; then
           seen_api=1
@@ -293,60 +317,88 @@ check_api() {
         ;;
     esac
   done
-  body="${args[*]}"
-  # -F key=@file reads the value from a file.
-  for ((i = 0; i < ${#fields[@]}; i++)); do
-    field="${fields[i]}"
-    if [[ "$field" == *=@?* && -e "${field#*=@}" ]]; then
-      readable "${field#*=@}"
-      fields[i]="${field%%=*}=$(cat "${field#*=@}")"
-      body+=" ${fields[i]}"
+  for field in ${fields[@]+"${fields[@]}"}; do
+    kind="${field%%:*}"
+    field="${field#*:}"
+    value="${field#*=}"
+    [[ "$field" != *$'\036'* ]] || block "a gh api field filled in by the shell"
+    # -F reads key=@file from a file, and key=@- from stdin.
+    [[ "$kind" != typed || "$value" != @* ]] || block "a gh api field read from a file or stdin"
+    if [[ "${field%%=*}" == query ]]; then
+      query="$value"
+      has_query=1
     fi
   done
-  if [[ "$input" == - ]]; then
-    body+=" $command"
-  elif [[ -n "$input" && -e "$input" ]]; then
-    readable "$input"
-    body+=" $(cat "$input")"
-  fi
-  method="$(tr '[:lower:]' '[:upper:]' <<<"$method")"
+  [[ "$endpoint" != *$'\036'* ]] || block "a gh api endpoint filled in by the shell"
   endpoint="${endpoint%%[?#]*}"
   endpoint="${endpoint#http*://*/}"
   endpoint="${endpoint#/}"
   endpoint="${endpoint%/}"
+  method="$(tr '[:lower:]' '[:upper:]' <<<"$method")"
+  if [[ -z "$method" ]]; then
+    if [[ ${#fields[@]} -gt 0 ]]; then method=POST; else method=GET; fi
+  fi
 
   if [[ "$endpoint" == graphql ]]; then
-    # The query can come from a variable or a here-document inside $(...),
-    # which the fields don't show, so the whole command counts.
-    body+=" $command"
-    [[ "$body" =~ (mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)[[:space:]]*\( ]] &&
-      block "a merge through the GraphQL API"
-    [[ "$body" =~ (addPullRequestReview|submitPullRequestReview)[[:space:]]*\( && "$body" == *APPROVE* ]] &&
-      block "an approving review through the GraphQL API"
+    [[ $has_query == 1 ]] || block "a GraphQL call without its query written out"
+    check_graphql "$query"
     return 0
   fi
-  [[ "$endpoint" =~ (^|/)pulls/[0-9]+/merge$ ]] && block "a merge through the API"
-  if [[ "$endpoint" =~ (^|/)merges$ ]] && [[ $writes == 1 || "$method" == POST ]]; then
-    block "a merge through the API"
+  [[ "$method" != GET ]] || return 0
+  if [[ "$method" == POST ]] &&
+    [[ "$endpoint" =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+/comments/[0-9]+/replies$ ||
+      "$endpoint" =~ ^repos/[^/]+/[^/]+/issues/[0-9]+/comments$ ]]; then
+    return 0
   fi
-  if [[ "$endpoint" =~ (^|/)pulls/[0-9]+/reviews(/[0-9]+/events)?$ ]]; then
-    for field in ${fields[@]+"${fields[@]}"}; do
-      [[ "$field" == event=APPROVE ]] && block "an approving review through the API"
-    done
-    [[ -n "$input" && "$body" == *APPROVE* ]] && block "an approving review through the API"
-  fi
-  if [[ "$endpoint" =~ (^|/)git/refs/heads/(.+)$ ]] && [[ "${BASH_REMATCH[2]}" == "$(default_branch)" ]] &&
-    [[ $writes == 1 || "$method" =~ ^(POST|PATCH|PUT|DELETE)$ ]]; then
-    block "a change to the default branch through the API"
-  fi
+  block "a gh api $method to $endpoint, which isn't on the agent's allowlist"
+}
+
+# A GraphQL query passes; a mutation passes only as one operation whose only
+# field is resolveReviewThread, with no aliases, fragments, or directives.
+check_graphql() {
+  local verdict
+  verdict="$(awk '
+    { s = s $0 "\n" }
+    END {
+      if (index(s, "\"\"\"") || index(s, "#")) { print "unclear"; exit }
+      gsub(/"([^"\\]|\\.)*"/, "\"\"", s)
+      if (s !~ /(^|[^A-Za-z0-9_])(mutation|subscription)([^A-Za-z0-9_]|$)/) { print "query"; exit }
+      if (s ~ /(^|[^A-Za-z0-9_])subscription([^A-Za-z0-9_]|$)/) { print "subscription"; exit }
+      n = length(s); depth = 0; paren = 0; ops = 0; fields = ""
+      for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "(") { paren++; continue }
+        if (c == ")") { paren--; continue }
+        if (paren > 0) continue
+        if (c == "{") { if (++depth == 1) ops++; continue }
+        if (c == "}") { depth--; continue }
+        if (depth != 1) continue
+        if (c ~ /[A-Za-z_]/) {
+          j = i; while (substr(s, j, 1) ~ /[A-Za-z0-9_]/) j++
+          fields = fields substr(s, i, j - i) " "; i = j - 1; continue
+        }
+        if (c ~ /[:.@$]/) { print "unclear"; exit }
+      }
+      print (ops == 1 ? "fields " fields : "operations")
+    }' <<<"$1")"
+  [[ "$verdict" == query || "$verdict" == "fields resolveReviewThread " ]] ||
+    block "a GraphQL mutation other than resolveReviewThread"
   return 0
 }
 
 check_git() {
   git_options=()
+  local arg
   while [[ $# -gt 0 && "$1" == -* ]]; do
     case "$1" in
-      -C | -c | --git-dir | --work-tree | --namespace | --config-env | --super-prefix | --exec-path)
+      -c)
+        [[ "$(lower "${2:-}")" != alias.* ]] || block "a git alias, which the merge guard can't follow"
+        git_options+=("$1" "${2:-}")
+        shift 2 || shift
+        ;;
+      -c?*) [[ "$(lower "${1#-c}")" != alias.* ]] || block "a git alias, which the merge guard can't follow"; shift ;;
+      --config-env | --config-env=*) block "git --config-env, which the merge guard can't follow" ;;
+      -C | --git-dir | --work-tree | --namespace | --super-prefix | --exec-path)
         git_options+=("$1" "${2:-}")
         shift 2 || shift
         ;;
@@ -355,73 +407,66 @@ check_git() {
   done
   case "${1:-}" in
     push) shift; check_push "$@" ;;
-    checkout | switch) shift; note_switch "$@" ;;
+    config)
+      for arg in "$@"; do
+        [[ "$(lower "$arg")" != alias.* ]] || block "a git alias, which the merge guard can't follow"
+      done
+      ;;
+    rebase)
+      for arg in "$@"; do
+        if [[ "$arg" =~ ^-[A-Za-z]*x || "$arg" == --ex* ]]; then
+          block "git rebase --exec, which runs commands the merge guard can't see"
+        fi
+      done
+      ;;
+    submodule)
+      for arg in "$@"; do
+        [[ "$arg" != foreach ]] || block "git submodule foreach, which runs commands the merge guard can't see"
+      done
+      ;;
   esac
   return 0
 }
 
-# Remembers the branch `git checkout`/`git switch` moves to, for a later push
-# in the same command. `git checkout -- <file>` moves nowhere. `-` and @{-1}
-# go back to the branch before.
-note_switch() {
-  local arg target=""
-  for arg in "$@"; do [[ "$arg" == -- ]] && return 0; done
-  while [[ $# -gt 0 && -z "$target" ]]; do
-    case "$1" in
-      -b | -B | -c | -C | --orphan) target="${2:-}"; break ;;
-      - | @{-1})
-        target="$previous_branch"
-        [[ -n "$target" ]] ||
-          target="$(git ${git_options[@]+"${git_options[@]}"} rev-parse --abbrev-ref @{-1} 2>/dev/null || true)"
-        break
-        ;;
-      -*) shift ;;
-      *) target="$1" ;;
-    esac
-  done
-  [[ -n "$target" ]] || return 0
-  previous_branch="$(current_branch)"
-  switched_branch="$target"
-  return 0
-}
-
+# Only `git push [-u] [-q] [--force-with-lease] <remote> <refspec>`, where the
+# refspec is <branch> or <source>:<branch>, the branch isn't the default one,
+# and force goes only to agent/*.
 check_push() {
-  local force=0 arg remote="" refspecs=() branch default
+  local force=0 arg remote="" refspecs=()
   while [[ $# -gt 0 ]]; do
     arg="$1"
     shift
     case "$arg" in
-      --) ;;
-      --force | --force-with-lease | --force-with-lease=* | --force-if-includes) force=1 ;;
-      --mirror | --all | --branches) block "git push $arg, which includes the default branch" ;;
-      -o | --push-option | --repo | --receive-pack | --exec) shift || true ;;
-      --*) ;;
-      -*) [[ "$arg" == *f* ]] && force=1 ;;
+      -u | --set-upstream | -q | --quiet) ;;
+      --force-with-lease | --force-with-lease=*) force=1 ;;
+      -*) block "git push $arg, which isn't on the agent's allowlist" ;;
       *) if [[ -z "$remote" ]]; then remote="$arg"; else refspecs+=("$arg"); fi ;;
     esac
   done
-  branch="$(current_branch)"
-  default="$(default_branch)"
-  [[ ${#refspecs[@]} == 0 ]] && refspecs=("$branch")
-
-  local refspec ref_force destination
-  for refspec in "${refspecs[@]}"; do
-    ref_force=$force
-    if [[ "$refspec" == +* ]]; then
-      ref_force=1
-      refspec="${refspec#+}"
-    fi
-    # `:` pushes every branch both sides have, like --all.
-    [[ "$refspec" == : ]] && block "git push :, which includes the default branch"
-    destination="${refspec##*:}"
-    [[ "$destination" == HEAD || "$destination" == @ ]] && destination="$branch"
-    # git expands heads/<name> to refs/heads/<name> too.
-    destination="${destination#refs/}"
-    destination="${destination#heads/}"
-    # shellcheck disable=SC2053 # a glob destination such as refs/heads/* matches
-    [[ "$default" == $destination ]] && block "a push to the default branch ($default)"
-    [[ $ref_force == 1 && "$destination" != agent/* ]] && block "a force-push to $destination"
-  done
+  [[ -n "$remote" && ${#refspecs[@]} == 1 ]] ||
+    block "a git push without a remote and exactly one branch named"
+  local refspec="${refspecs[0]}" source destination
+  [[ "$remote$refspec" != *$'\036'* ]] || block "a git push target filled in by the shell"
+  if [[ "$refspec" == +* ]]; then
+    force=1
+    refspec="${refspec#+}"
+  fi
+  if [[ "$refspec" == *:* ]]; then
+    source="${refspec%%:*}"
+    destination="${refspec#*:}"
+  else
+    source="$refspec"
+    destination="$refspec"
+  fi
+  [[ "$source" =~ ^[A-Za-z0-9._/-]+$ ]] || block "git push $refspec, whose source the merge guard can't check"
+  destination="${destination#refs/heads/}"
+  destination="${destination#heads/}"
+  if ! [[ "$destination" =~ ^[A-Za-z0-9_][A-Za-z0-9._/-]*$ ]] ||
+    [[ "$destination" == refs/* || "$destination" == HEAD ]]; then
+    block "git push to $destination, which isn't a branch the merge guard can check"
+  fi
+  [[ "$destination" != "$(default_branch)" ]] || block "a push to the default branch ($destination)"
+  [[ $force == 0 || "$destination" == agent/* ]] || block "a force-push to $destination"
   return 0
 }
 
