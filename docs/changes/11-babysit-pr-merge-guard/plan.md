@@ -36,7 +36,11 @@ Steps 1–3 were rewritten after the fifth review, when the spec moved the owner
 
 1. Confirm what GitHub shows a non-admin account about rulesets (spec Concern "What the API shows").
    - Test first: none: an investigation step. As `domhabersack-agent`, which has write but not admin on `domhabersack/skills`, find a public repository with a ruleset on its default branch (`gh api repos/<o>/<r>/rules/branches/<default>` returns rules with a `ruleset_id`). Then run `gh api repos/<o>/<r>/rulesets/<ruleset_id>` and `gh api repos/<o>/<r> --jq .allow_auto_merge`. Record whether `current_user_can_bypass` and `allow_auto_merge` appear, and the shape of a `pull_request` rule's `parameters`.
-   - Files: `docs/changes/11-babysit-pr-merge-guard/plan.md`, with the result written into this step.
+   - Files: `docs/changes/11-babysit-pr-merge-guard/plan.md`, with the result written into this step. Result (2026-12-22, `gh` 2.105.0, as `domhabersack-agent`):
+     - With read access only (`microsoft/vscode`), `rules/branches/main` lists each rule with `type`, `ruleset_id`, `ruleset_source_type` and `parameters`, and `repos/<o>/<r>/rulesets/<id>` returns `current_user_can_bypass: "never"`, for organization rulesets too. A `pull_request` rule's `parameters` hold `required_approving_review_count` and `require_code_owner_review`. `deletion` and `non_fast_forward` have `parameters: null`. The same rule type can appear once per ruleset.
+     - `allow_auto_merge` is `null` with read access and `false` on `domhabersack/skills`, where the account has write. The agent always has write, so `null` counts as a response the check doesn't expect, and it refuses.
+     - On a 404, `gh api` exits 1 and still prints the error JSON to stdout, so the check goes by exit codes, not output.
+     - `domhabersack/skills` already has an active ruleset "Default" on `~DEFAULT_BRANCH`, with one approval, `deletion`, `non_fast_forward` and no bypass for the account, but `require_code_owner_review` false and no `CODEOWNERS`. `check-protection.sh` will refuse here until those two are set.
    - Example to copy: none: new pattern
    - Conventions: if `current_user_can_bypass` doesn't appear for a non-admin account, stop, set spec.md back to `draft` with the finding under Concerns, and ask the owner (sdlc-artifacts, "When the code departs from the artifacts").
    - Commit: `docs: record what the rulesets API shows a non-admin` with `Refs: #11`
