@@ -364,6 +364,13 @@ echo '{"errors": [{"line": 3, "message": "Unknown owner on line 3: make sure @oc
   >"$FIX/codeowners-errors.json"
 expect_missing "Unknown owner on line 3"
 
+name="a CODEOWNERS error whose message spans lines"
+protected
+jq -n '{errors: [{line: 1, message: "Unknown owner on line 1: make sure @octocat exists and has write access to the repository\n\n  * @octocat\n    ^"}]}' \
+  >"$FIX/codeowners-errors.json"
+expect_missing "Unknown owner on line 1"
+[[ $(grep -c '^- CODEOWNERS without errors' <<<"$out") == 1 ]] || fail "should list the error once: $out"
+
 name="CODEOWNERS errors that can't be read"
 protected
 rm "$FIX/codeowners-errors.json"
