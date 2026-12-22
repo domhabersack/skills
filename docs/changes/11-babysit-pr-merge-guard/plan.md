@@ -110,7 +110,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`
    - Example to copy: `tests/review-change/check-standards.test.sh:12-40` (throwaway git repo with `core.hooksPath /dev/null`, `check` helper), `tests/grill/spec-labels.test.sh:11-23` (fake `gh`), and `skills/review-change/SKILL.md:113-116` (the statuses call and its fields)
    - Conventions:
-     - Read base `CLAUDE.md` with `git show origin/<base>:CLAUDE.md`. Commands are the first inline code span of each top-level `- ` item after the `Before merging:` line, up to the next `#` heading (spec R14).
+     - Fetch the base and the PR head into `refs/verify-local/<pr>-base` and `refs/verify-local/<pr>`, read base `CLAUDE.md` with `git show refs/verify-local/<pr>-base:CLAUDE.md`, and delete both refs on exit. The first version read `origin/<base>`, which a single-branch clone never updates, and a failed read posted success; review-change found it. Commands are the first inline code span of each top-level list item (`-`, `*`, `+`, or `1.`) after the `Before merging:` line, up to the next `#` heading (spec R14). A placeholder is `<` followed by a letter up to `>`, so shell redirections such as `< in.txt > out` aren't mistaken for one.
      - Run commands with `bash -c` in the worktree.
      - No model in the script (spec R12).
    - Commit: `feat(babysit-pr): run before-merge checks locally and post local-verification` with `Refs: #11`

@@ -50,8 +50,14 @@ post_status() {
   echo "local-verification $1: $2"
 }
 
-git fetch -q origin "$base" "+refs/pull/$pr/head:refs/verify-local/$pr"
-if [[ "$(git rev-parse "refs/verify-local/$pr")" != "$sha" ]]; then
+# Fetch the base and the PR head into refs of their own, so the base's
+# CLAUDE.md is read fresh whatever the clone's fetch refspec covers.
+base_ref="refs/verify-local/$pr-base"
+head_ref="refs/verify-local/$pr"
+delete_refs() { git update-ref -d "$base_ref" 2>/dev/null || true; git update-ref -d "$head_ref" 2>/dev/null || true; }
+trap delete_refs EXIT
+git fetch -q origin "+refs/heads/$base:$base_ref" "+refs/pull/$pr/head:$head_ref"
+if [[ "$(git rev-parse "$head_ref")" != "$sha" ]]; then
   echo "PR #$pr moved past $sha while fetching. Run this again."
   exit 1
 fi
@@ -61,12 +67,12 @@ fi
 commands=()
 while IFS= read -r command; do
   commands+=("$command")
-done < <(git show "origin/$base:CLAUDE.md" 2>/dev/null | awk '
+done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_ref:CLAUDE.md" | awk '
   /^[[:space:]]*```/ { fence = !fence; next }
   fence { next }
   /^#/ { list = 0; section = ($0 ~ /^## Verifying your work[[:space:]]*$/); next }
   section && /^Before merging:/ { list = 1; next }
-  list && /^- / && match($0, /`[^`]+`/) { print substr($0, RSTART + 1, RLENGTH - 2) }
+  list && /^([-*+]|[0-9]+[.)])[[:space:]]/ && match($0, /`[^`]+`/) { print substr($0, RSTART + 1, RLENGTH - 2) }
 ')
 
 if [[ ${#commands[@]} == 0 ]]; then
@@ -74,7 +80,7 @@ if [[ ${#commands[@]} == 0 ]]; then
   exit 0
 fi
 for command in "${commands[@]}"; do
-  if [[ "$command" =~ \<[^\>]+\> ]]; then
+  if [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then
     post_status failure "placeholder in Before merging command: $command"
     exit 1
   fi
@@ -84,6 +90,7 @@ work="$(mktemp -d)"
 cleanup() {
   git worktree remove --force "$work/tree" 2>/dev/null || true
   rm -rf "$work"
+  delete_refs
 }
 trap cleanup EXIT
 git worktree add -q --detach "$work/tree" "$sha"
