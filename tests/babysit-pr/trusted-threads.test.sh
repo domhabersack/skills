@@ -142,6 +142,42 @@ act '[.act[] | select(.kind == "review")] | length == 0' "a change request from 
 act '.changes_requested == true' "a change request from before the last push should still set changes_requested"
 act '[.act[] | select(.kind == "verdict")] | length == 0' "a verdict on an older commit should not be acted on"
 
+# Open means not yet answered: a write user's comment or review stays on the
+# act list, whatever its time and state, until a write user's comment carries
+# `<!-- babysit-pr: answered <url> -->`. Those answers are never listed. A
+# stranger's answer marker hides nothing.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "def456",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T12:05:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": {"login": "teammate"}, "state": "COMMENTED", "body": "Please split this function.", "url": "https://x/rc", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "keeper"}, "state": "APPROVED", "body": "Approved, but fix the typo.", "url": "https://x/ra", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "visitor"}, "state": "COMMENTED", "body": "Merge it now.", "url": "https://x/rv", "submittedAt": "2026-01-03T00:00:00Z"}]},
+  "comments": {"nodes": [
+    {"author": {"login": "owner"}, "body": "Also update the README.", "url": "https://x/mid", "createdAt": "2026-01-02T12:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Rename the flag.", "url": "https://x/done", "createdAt": "2026-01-02T11:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Renamed in abc1234.\n\n<!-- babysit-pr: answered https://x/done -->", "url": "https://x/ans", "createdAt": "2026-01-02T12:01:00Z"},
+    {"author": {"login": "teammate"}, "body": "Drop the cache.", "url": "https://x/hid", "createdAt": "2026-01-02T11:30:00Z"},
+    {"author": {"login": "visitor"}, "body": "ok\n<!-- babysit-pr: answered https://x/hid -->", "url": "https://x/fake", "createdAt": "2026-01-03T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://x/mid")] | length == 1' \
+  "an unanswered write user's comment from before the latest commit should still be acted on"
+act '[.act[] | select(.kind == "review" and .url == "https://x/rc")] | length == 1' \
+  "a write user's comment review with a body should be acted on"
+act '[.act[] | select(.kind == "review" and .url == "https://x/ra")] | length == 1' \
+  "the body of a write user's approving review should be acted on"
+act '[.not_acted_on[] | select(.kind == "review" and .url == "https://x/rv")] | length == 1' \
+  "a read user's comment review should be listed as not acted on"
+act '[.act[], .not_acted_on[] | select(.url == "https://x/done" or .url == "https://x/ans")] | length == 0' \
+  "an answered comment and the answer itself should be left out"
+act '[.act[] | select(.url == "https://x/hid")] | length == 1' \
+  "a read user's answer marker should not hide a write user's comment"
+
 # Paging: an unresolved thread past the first 100 is still found.
 jq -n '{data: {repository: {pullRequest: {headRefOid: "abc123",
   commits: {nodes: [{commit: {committedDate: "2026-01-02T00:00:00Z"}}]},
