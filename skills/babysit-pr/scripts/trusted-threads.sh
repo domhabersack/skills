@@ -22,7 +22,6 @@ pr="$2"
 
 query='query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    headRefOid
     reviewThreads(first: 100) { nodes { id isResolved path line
       comments(first: 50) { nodes { author { login } body url } } } }
     reviews(last: 100) { nodes { author { login } state body url } }

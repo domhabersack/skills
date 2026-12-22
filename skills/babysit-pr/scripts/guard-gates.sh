@@ -19,7 +19,7 @@ input="$(cat)"
 [[ "$(jq -r '.agent_type // ""' <<<"$input")" == skills:pr-babysitter ]] || exit 0
 command="$(jq -r '.tool_input.command // ""' <<<"$input")"
 cwd="$(jq -r '.cwd // ""' <<<"$input")"
-[[ -n "$cwd" && -d "$cwd" ]] && cd "$cwd"
+[[ -d "$cwd" ]] && cd "$cwd"
 
 block() {
   echo "guard-gates: blocked $1. The pr-babysitter agent may not merge, approve, push to the default branch, or force-push outside agent/*. Leave the PR as it is, report it as ready, and ask the owner to merge or approve on GitHub." >&2
