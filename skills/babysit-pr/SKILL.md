@@ -30,7 +30,7 @@ If the head branch doesn't start with `agent/`, the agent would push to someone'
 
 If `act` is empty and every check passes, go to step 4.
 
-Otherwise, first run `scripts/check-protection.sh <owner/repo>`. If it refuses, show the owner its list of missing settings, run `scripts/pr-labels.sh <owner/repo> <issue> blocked`, and go to step 5. Without those settings nothing on GitHub would stop the agent's account from merging or approving, so the agent doesn't start. Don't change the settings yourself: they belong to the owner.
+Otherwise, first run `scripts/check-protection.sh <owner/repo> <base branch>`, with the `baseRefName` from step 1. If it refuses, show the owner its list of missing settings, run `scripts/pr-labels.sh <owner/repo> <issue> blocked`, and go to step 5. Without those settings nothing on GitHub would stop the agent's account from merging or approving, so the agent doesn't start. Don't change the settings yourself: they belong to the owner.
 
 Then delegate to the `skills:pr-babysitter` agent. Give it the PR number, the head branch, the failing checks, the `act` JSON exactly as the script printed it, and the linked issue for the `Refs:` footer. It fixes, pushes, replies, resolves, and waits for checks, and stops after 3 attempts without progress.
 
