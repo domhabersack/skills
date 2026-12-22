@@ -7,7 +7,7 @@ description: Use before the first `gh` or `git` command whenever a pull request 
 
 Take a pull request from "open" to "green and waiting only on the owner". You act up to the owner's gate and never pass it: never merge, approve, push to the default branch, or open a pull request. Inside the `pr-babysitter` agent, a plugin hook (`scripts/guard-gates.sh`) blocks those commands. Branch protection is the real gate.
 
-The scripts below are in this skill's `scripts/` folder. Run them from the root of a clone of the repository.
+The scripts below are in this skill's `scripts/` folder. Run them from the root of a clone of the repository. Where they take `<owner/repo>`, use `gh repo view --json nameWithOwner --jq .nameWithOwner`.
 
 ## 1. Find the pull request
 
@@ -40,11 +40,11 @@ Then read its report:
 
 ## 4. Local verification
 
-Only once every check passes and every `act` item is fixed or waiting on the owner.
+Only once every check passes and every `act` item is fixed. If any wait on the owner, step 3 already went to step 5: the owner answers first, and verification comes on the next run.
 
 Read the `Before merging:` list under `## Verifying your work` in the base branch's `CLAUDE.md` (`git fetch -q origin <base> && git show FETCH_HEAD:CLAUDE.md`). Ask the owner whether to run them now with `scripts/verify-local.sh <pr>`, naming each command. A person decides when these run, because they can take hours or use up the plan's usage. Never start them unasked. If there are none, say that the script posts `success` without running anything, and ask all the same.
 
-- **Yes:** run `scripts/verify-local.sh <pr>`, and report what it printed. It refuses PRs from forks and from authors without write access. It posts `local-verification` on the head SHA, plus a PR comment with the output.
+- **Yes:** run `scripts/verify-local.sh <pr>`, and report what it printed. It posts `local-verification` on the head SHA, plus a PR comment with the output.
 - **No:** end with “Waiting on local verification. Run `<path to scripts>/verify-local.sh <pr>` when you're ready.”
 
 The PR is **ready** only when the head SHA's `local-verification` status is `success`. Check it with `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '[.[] | select(.context == "local-verification")][0].state'`. Then run `scripts/pr-labels.sh <owner/repo> <issue> needs-review`.
