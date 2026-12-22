@@ -4,15 +4,14 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 ## Files that change
 
-- `skills/babysit-pr/scripts/guard-gates.sh` (new)
-- `hooks/hooks.json` (new)
+- `skills/babysit-pr/scripts/check-protection.sh` (new)
 - `skills/babysit-pr/scripts/pr-labels.sh` (new)
 - `skills/babysit-pr/scripts/trusted-threads.sh` (new)
 - `skills/babysit-pr/scripts/trusted-pr.sh` (new)
 - `skills/babysit-pr/scripts/verify-local.sh` (new)
 - `skills/babysit-pr/SKILL.md` (new)
 - `agents/pr-babysitter.md` (new)
-- `tests/babysit-pr/guard-gates.test.sh` (new)
+- `tests/babysit-pr/check-protection.test.sh` (new)
 - `tests/babysit-pr/pr-labels.test.sh` (new)
 - `tests/babysit-pr/trusted-threads.test.sh` (new)
 - `tests/babysit-pr/trusted-pr.test.sh` (new)
@@ -33,50 +32,43 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 ## Order of work
 
-1. Record what `agent_type` holds for a plugin agent (spec Concern "Agent filter").
-   - Test first: none: an investigation step. Temporarily add a `hooks/hooks.json` whose PreToolUse `Bash` hook runs `cat >> "$SCRATCH/hook-input.jsonl"`. Run `claude -p --plugin-dir . "Use the skills:verifier agent to run echo hi and report"`. Read the logged JSON for the subagent's call, then delete the temporary file with `trash`.
-   - Files: `docs/changes/11-babysit-pr-merge-guard/plan.md`. Result (2026-12-21): a Bash call inside the plugin's `verifier` agent arrived with `"agent_type":"skills:verifier"` and an `agent_id`, so plugin agents are named `<plugin>:<agent>`, and `pr-babysitter` is `skills:pr-babysitter`.
+Steps 1–3 were rewritten after the fifth review, when the spec moved the owner's gate to GitHub rulesets. The command-text guard and `hooks/hooks.json` that the earlier steps built are removed in step 2.
+
+1. Confirm what GitHub shows a non-admin account about rulesets (spec Concern "What the API shows").
+   - Test first: none: an investigation step. As `domhabersack-agent`, which has write but not admin on `domhabersack/skills`, find a public repository with a ruleset on its default branch (`gh api repos/<o>/<r>/rules/branches/<default>` returns rules with a `ruleset_id`). Then run `gh api repos/<o>/<r>/rulesets/<ruleset_id>` and `gh api repos/<o>/<r> --jq .allow_auto_merge`. Record whether `current_user_can_bypass` and `allow_auto_merge` appear, and the shape of a `pull_request` rule's `parameters`.
+   - Files: `docs/changes/11-babysit-pr-merge-guard/plan.md`, with the result written into this step.
    - Example to copy: none: new pattern
-   - Conventions: if `agent_type` is missing, stop, set spec.md back to `draft` with the finding under Concerns, and ask the owner (sdlc-artifacts, "When the code departs from the artifacts").
-   - Commit: `docs: record the agent_type of plugin subagents` with `Refs: #11`
+   - Conventions: if `current_user_can_bypass` doesn't appear for a non-admin account, stop, set spec.md back to `draft` with the finding under Concerns, and ask the owner (sdlc-artifacts, "When the code departs from the artifacts").
+   - Commit: `docs: record what the rulesets API shows a non-admin` with `Refs: #11`
 
-2. `guard-gates.sh` allows only plain commands and R10's allowlist of `gh` and `git` forms for the `pr-babysitter` agent.
-   - Test first: `tests/babysit-pr/guard-gates.test.sh`, a helper `hook <agent_type> <command>` that pipes `{"tool_name":"Bash","tool_input":{"command":…},"agent_type":…}` into the script and records the exit code and stderr. There is one case per R10 form, run with `agent_type` `skills:pr-babysitter` (expect exit 2 and stderr naming the reason and "ask the owner to merge or approve on GitHub"):
-     - `gh pr merge 5`
-     - `gh pr merge 5 --auto --squash`
-     - `gh pr review 5 --approve`
-     - `gh pr review 5 -a`
-     - `gh api -X PUT repos/o/r/pulls/5/merge`
-     - `gh api repos/o/r/pulls/5/reviews -f event=APPROVE`
-     - `git push origin main`
-     - `git push origin HEAD:main`
-     - `git push origin +main`
-     - `git push -f origin feature/x`
-     - `git push --force-with-lease origin fix`
-     - `git push origin +feature/x`
+2. Remove the command-text merge guard.
+   - Test first: none: removal. `tests/run.sh` must still pass without `guard-gates.test.sh`, and `claude plugin validate .` must still end with `✔ Validation passed with warnings`.
+   - Files: `skills/babysit-pr/scripts/guard-gates.sh`, `tests/babysit-pr/guard-gates.test.sh`, `hooks/hooks.json`, all deleted with `trash`. The healthy output in `CLAUDE.md` lists `check-protection.test.sh` in place of `guard-gates.test.sh` (in step 3, once that test exists), and the README's Layout drops the `hooks/hooks.json` line. `agents/pr-babysitter.md` loses its section on writing plain commands and says instead that a refusal from GitHub ends that path (spec R9).
+   - Example to copy: none
+   - Conventions: delete files with `trash`, not `rm` (CLAUDE.md). #33 creates `hooks/hooks.json` again for its own hook.
+   - Commit: `feat(babysit-pr): drop the command-text guard for GitHub rulesets` with `Refs: #11`
 
-     The allowed cases (expect exit 0) include `gh pr view 5`, `gh pr checks 5 --watch --fail-fast`, `gh run view 123 --log-failed`, `gh pr comment 5` with a single- or double-quoted body, the thread reply, PR comment, and `resolveReviewThread` calls from `agents/pr-babysitter.md`, `gh api` reads, `git push origin agent/11-x`, `git push -u origin HEAD:agent/11-x`, `git push --force-with-lease origin agent/11-x`, `git push origin feature/x`, a double-quoted multi-line commit message with an apostrophe, `npm test 2>&1 | tail -5`, and plain commands that run neither `gh` nor `git`. Every blocked form must exit 0 with `agent_type` absent and with `agent_type` `skills:verifier`. As built after the fifth review, when R10 became the plain-command rule:
-     - **Lexer** (`awk`, reading the command on stdin, `LC_ALL=C`): a character state machine with three modes. Unquoted words use only letters, digits and `-_./:,@%+=~^` and may not start with `=`. Single quotes take anything but a control byte other than a newline. Double quotes also refuse `$`, a backtick, `\` and `!`. Commands split on `&&`, `||`, `;`, `|` and newlines. `>`, `>>`, `2>` and `>&1`/`>&2` are dropped with their target. Anything else (`$`, backticks, `\`, braces, globs, parentheses, `<`, here-documents, a lone `&`, `|&`, `#`, control bytes, an unclosed quote) makes it print `\035` and the reason, and the command is blocked. A command longer than 100,000 characters, or with more than 200 parts, is blocked before the work, so a slow check can't run past the hook's timeout.
-     - **Command names**, by basename, lowercased: leading `if`/`then`/`do`/`else`/`elif`/`while`/`until` are skipped. Leading `NAME=value` words are blocked for `GIT_*`, `GH_*`, `HOME`, `PATH` and `XDG_*`, and in front of `gh` or `git`; `export`, `declare`, `typeset`, `readonly`, `local` and `unset` get the same name check. R10's runners are blocked, plus `stdbuf`, `script`, `caffeinate`, `alias`, `unalias`, `hash`, `fc` and the `awk` family, which run or rename commands the same way. `find` is blocked with `-exec`, `-execdir`, `-ok` or `-okdir`. Interpreters (`python`, `python3`, `perl`, `ruby`, `node`, `bun`, `deno`, `php`, `osascript`) are blocked with a `-c`/`-e`/`-E`/`-p`-style option, `--eval`, `--print` or `-`, or with no script, since they then read code from stdin. `npx`/`npm` are blocked with `-c`/`--call`. `cd`, `pushd` and `popd` move the guard into a directory that exists, or mark the directory unknown, which blocks a later push. Lookups that never run their arguments (`which`, `type`, `ls`, `echo`, `printf`, `test`, `grep`, `rg`, `cat`, `head`, `tail`, `wc`, `mkdir`, `man`, `brew`, and similar) pass. Any other command with a `gh` or `git` word among its arguments is blocked.
-     - **`gh`**: the first word after `gh` may not be a flag. Only `pr view|checks|diff|list|status|comment`, `run view|list|watch`, `repo view`, `issue view`, `auth status` and `api` pass. `gh api` splits `--flag=value` and `-f=value`, blocks any flag it doesn't recognize (bundles such as `-if` included) and `--input`, and blocks an `-F key=@…` value. Reads (method `GET`, the default without fields, and `-X GET` with fields) pass. The only writes are `POST` to `repos/*/*/pulls/<n>/comments/<id>/replies` and `repos/*/*/issues/<n>/comments`, and a GraphQL call that is a query or a single mutation whose only top-level field is `resolveReviewThread`, with no aliases, fragments, directives, comments or block strings.
-     - **`git`**: no option before the subcommand but `-C <path>`. Allowed subcommands: `status`, `diff`, `log`, `show`, `add`, `rm`, `mv`, `commit`, `restore`, `switch`, `checkout`, `branch`, `merge-base`, `rev-parse`, `ls-files`, `blame`, `stash`, `reset`, `cherry-pick` and `revert`; `fetch` and `pull` without `--upload-pack`; `rebase` without `-x`, `-i`, `--e…` or `--i…`; `config` only with `--get`, `--get-all`, `--get-regexp`, `--list` or `-l`; and `grep` without `-O` or `--o…`. `git push` passes only as `[-u|--set-upstream] [-q|--quiet] [--force-with-lease[=…]] <remote> <refspec>` with one refspec `<branch>` or `<source>:<branch>`, plain characters only, a destination other than the default branch and other than `HEAD`, and force only to `agent/*`.
-     - `set -E` with an `ERR` trap blocks when anything fails while checking, and a lexer failure blocks too.
-
-     Four review rounds found spellings past a list of known forms, and a fifth found 18 constructs the allowlist's shell tokenizer misread, which is why R10 changed twice. The tests keep every spelling those reviews found. Allowed cases that the plain-command rule blocks (`$'…'` bodies, `timeout`, `env`, `command -v`, `[[ … ]]`, unquoted `{owner}`) moved to the blocked lists in `4fec816`.
-   - Files: `skills/babysit-pr/scripts/guard-gates.sh`, `tests/babysit-pr/guard-gates.test.sh`
-   - Example to copy: `tests/grill/spec-labels.test.sh:25-32` (the `fail` and `run` helpers that keep output and exit code), and `skills/grill/scripts/spec-labels.sh:1-16` (header comment with usage and exit codes, `set -euo pipefail`)
+3. `check-protection.sh <owner/repo>` exits 0 only when GitHub rulesets hold the owner's gate (R10).
+   - Test first: `tests/babysit-pr/check-protection.test.sh`, with a fake `gh` on `PATH` that answers `api user`, `api repos/<o>/<r>` (`default_branch`, `allow_auto_merge`), `api repos/<o>/<r>/rules/branches/<default>`, `api repos/<o>/<r>/rulesets/<id>`, and `api repos/<o>/<r>/contents/<path>?ref=<default>` from fixture JSON. One passing case with every setting in place, and one failing case per setting, each expecting exit 1 and stdout naming it:
+     - no rules on the default branch
+     - no `pull_request` rule
+     - `required_approving_review_count` 0
+     - `require_code_owner_review` false
+     - no `non_fast_forward` rule
+     - no `deletion` rule
+     - `current_user_can_bypass` `always`, and `pull_requests_only`
+     - no `CODEOWNERS` in `.github/`, the root or `docs/`
+     - a `CODEOWNERS` whose `*` rule names the `gh` account, and one with no `*` rule
+     - `allow_auto_merge` true
+     - a `gh api` call that fails, and a response that isn't the expected JSON
+   - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+   - Example to copy: `tests/babysit-pr/trusted-pr.test.sh` (a fake `gh` that answers by endpoint, and the exit-code cases), and `skills/babysit-pr/scripts/trusted-pr.sh` (header comment with usage and exit codes, `jq` checks, refusing on any API failure)
    - Conventions:
-     - Parse stdin with `jq`. If `jq` is missing, exit 1, which Claude Code shows but doesn't block, so every session's Bash calls keep working.
-     - Split compound commands on `&&`, `||`, `;`, `|` and newlines, and check each part, so `git status && gh pr merge 5` is caught.
+     - Print every missing setting, not only the first, so the owner can fix them in one pass. Name each in the words the README's setup steps use.
+     - Read `CODEOWNERS` through the contents API on the default branch, decoding base64 with `jq -r '.content | @base64d'`. The last matching rule wins in `CODEOWNERS`, so take the last line whose pattern is `*`.
+     - Compare the `gh` account (`gh api user --jq .login`) to owners without regard to case and without the `@`.
      - Test first (engineering-standards): run the test and see it fail because the script is missing before writing it.
-   - Commit: `feat(babysit-pr): add a hook that blocks merges and approvals` with `Refs: #11`
-
-3. Register the guard in the plugin.
-   - Test first: none: configuration. `claude plugin validate .` must still end with `✔ Validation passed with warnings` and no new warning.
-   - Files: `hooks/hooks.json`, with `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"\"${CLAUDE_PLUGIN_ROOT}/skills/babysit-pr/scripts/guard-gates.sh\""}]}]}}`. The path is in double quotes because `claude plugin validate .` warns about an unquoted `${CLAUDE_PLUGIN_ROOT}`, which splits on a space in the path.
-   - Example to copy: none: first hook in the repo. The format is in the Claude Code plugins reference, "Hooks".
-   - Conventions: #33 adds to this same file later. Keep it a list so another entry can be appended.
-   - Commit: `feat(babysit-pr): register the merge guard as a plugin hook` with `Refs: #11`
+   - Commit: `feat(babysit-pr): refuse to start without a protecting ruleset` with `Refs: #11`
 
 4. `trusted-threads.sh <owner/repo> <pr>` prints the unresolved review threads and comments that `/babysit-pr` acts on (R2), and the ones it doesn't.
    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, with a fake `gh` whose `api graphql` returns fixture `reviewThreads` JSON and whose `api repos/.../collaborators/<login>/permission` answers from a fixture map. Cases:
@@ -144,7 +136,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
    - Conventions:
      - `model: sonnet`, `effort: medium` (spec R9, CLAUDE.md).
      - No `hooks` key in frontmatter, since plugin agents ignore it.
-     - As built after the fifth review: the body says what a plain command is, that `gh` and `git` run directly with no settings, wrapper or option before the subcommand (`-C <path>` aside), that commit messages go in `-m "…"` or `-F <file>` and replies in single or double quotes or `--body-file`, and that `{owner}` endpoints are quoted. Every command it shows passes the guard.
+     - As built after the rulesets revision: the body says it never merges, approves, pushes to the default branch, or force-pushes outside `agent/*`, and that a refusal from GitHub ends that path: it reports the refusal and doesn't look for another way (spec R9).
      - The body states the 3-attempt stop rule (R5), reply-then-resolve with `gh api graphql` `resolveReviewThread` (R3), and that it acts only on the `act` list it is given (R2).
      - Its report lists fixed threads with SHAs, threads needing the owner, and checks still failing.
    - Commit: `feat(pr-babysitter): add an agent that fixes review threads and failing checks` with `Refs: #11`
@@ -160,6 +152,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
    - Conventions:
      - The description is specific to the pipeline: labels, write-access trust, `local-verification`, never merges (spec Decisions, "Overlap with the built-in `/steward`").
      - The skill asks the owner before `verify-local.sh`, with the commands named (R6, CLAUDE.md "Before merging").
+     - After `trusted-pr.sh` and before it hands the PR to `pr-babysitter`, the skill runs `check-protection.sh <owner/repo>` and stops with its output unless it exits 0 (R10). The live check under Proof shows the stop.
      - Check the skill with `/skill-creator` and apply its fixes before the PR (CLAUDE.md).
      - Use `ui-microcopy` for the messages the skill prints, such as "waiting on local verification".
    - Commit: `feat(babysit-pr): add a skill that gets a PR ready for the owner` with `Refs: #11`
@@ -169,8 +162,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
    - Files: `README.md`:
      - a `babysit-pr` row in the Skills table (lines 24-31)
      - a `pr-babysitter` row, "Sonnet, medium", in the Subagents table (lines 35-44)
-     - `hooks/hooks.json` in Layout (lines 48-57)
-     - a short section saying `guard-gates.sh` is defense in depth and branch protection is the real gate and must bind the account the agent pushes as (`enforce_admins`, or a ruleset with no bypass) (R11), that hooks come only with the Claude Code plugin, and how to run `verify-local.sh <pr>` by hand (R20)
+     - a short section saying that GitHub rulesets hold the owner's gate, with the setup steps `check-protection.sh` requires (a ruleset on the default branch requiring a pull request, an approving code-owner review, no force-pushes and no deletion, with no bypass for the agent's account; a `CODEOWNERS` file; auto-merge off), that the agent needs its own GitHub account, that a force-push ruleset on every branch except `agent/**` is recommended, and how to run `verify-local.sh <pr>` by hand (R11, R20)
 
      `.claude-plugin/plugin.json` `version` goes `0.8.0` → `0.9.0`.
    - Example to copy: `README.md:24-44` (table rows and column widths)
@@ -181,17 +173,16 @@ After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- n
 
 ## Risks
 
-- **Wrong `agent_type` match** (medium): the guard would silently do nothing. Step 1 records the real value, step 2 tests against it, and the live check under Proof confirms a block.
-- **Guard blocks other sessions** (low): a bug in the filter would block the owner's own `gh pr merge`. Step 2's cases with no `agent_type` and another agent's `agent_type` guard against it. Missing `jq` exits 1, which doesn't block.
-- **Text matching misses a form** (medium): for example `gh api --method PUT` with the URL first. The tests cover the known forms, and branch protection stays the real gate (spec R11).
+- **The rulesets API differs from the docs** (medium): `current_user_can_bypass` or the rule shapes might not be what the check expects. Step 1 records the real responses, and the check refuses on any shape it doesn't expect.
+- **A repository can't use `/babysit-pr`** (high for repositories without rulesets, including this one until #28): the check refuses until the settings are in place. That is the intended outcome, and the message names each missing setting.
+- **The agent tries to merge anyway** (low): GitHub refuses, and the agent reports the refusal. The `refuses-merge` eval case covers the instruction.
 - **verify-local runs untrusted code** (low after R13): the fork and permission checks run before any checkout. The tests cover both.
 - **Trigger collision with `/steward` or `review-change`** (medium): the near-misses in step 8 catch it. They are only proven when the owner runs the evals.
-- **`hooks/hooks.json` merge with #33** (low): whichever lands second appends its entry.
 
 ## Proof
 
-- `guard-gates.sh` exits 2 for every R10 form, exits 0 for the allowed commands, and exits 0 for other agents → `tests/babysit-pr/guard-gates.test.sh`; `tests/run.sh` prints `PASS tests/babysit-pr/guard-gates.test.sh`
-- Blocks `gh pr review --approve` from `pr-babysitter` live → after step 9, run `claude --plugin-dir .` and ask the `pr-babysitter` agent to approve a scratch PR. The transcript shows the hook's reason, and `gh pr view <n> --json reviews` has no `APPROVED` review.
+- `check-protection.sh` exits 0 with every setting in place and exits 1 naming each missing one → `tests/babysit-pr/check-protection.test.sh`; `tests/run.sh` prints `PASS tests/babysit-pr/check-protection.test.sh`
+- On a scratch repository with the ruleset, `CODEOWNERS` and auto-merge off, `check-protection.sh` exits 0 and GitHub refuses `gh pr merge` and `gh pr review --approve` from the agent's account; with the ruleset off, the check exits 1 and `/babysit-pr` stops before delegating → manual run on a scratch repository owned by `domhabersack-agent`, with a ruleset that has no bypass and a `CODEOWNERS` naming `@domhabersack`. The commands' output and `gh pr view <n> --json state,reviews` go in the PR.
 - `verify-local.sh` unit tests for every listed case → `tests/babysit-pr/verify-local.test.sh`; `PASS tests/babysit-pr/verify-local.test.sh`
 - `pr-labels.sh` moves → `tests/babysit-pr/pr-labels.test.sh`; `PASS tests/babysit-pr/pr-labels.test.sh`
 - A scratch PR with a write-access comment, a non-write comment, and a failing lint ends green, with the write thread replied to and resolved, the other listed and untouched, and the PR not merged → manual run of `/babysit-pr #<n>`. Then `gh pr view <n> --json state,statusCheckRollup,reviewThreads` shows `OPEN`, every check `SUCCESS`, and the write thread `isResolved: true`. The trust filter is also covered by `tests/babysit-pr/trusted-threads.test.sh`.

@@ -20,7 +20,7 @@ Nothing technical stops an agent from merging or approving its own work today. T
 ## Affected users and systems
 
 - Repo owners who run `/babysit-pr` or `verify-local.sh` by hand, and later the work-issues loop (#14).
-- New: `skills/babysit-pr/`, `agents/pr-babysitter.md`, and the `guard-gates.sh` hook. README tables, `.claude-plugin/plugin.json`, and evals.
+- New: `skills/babysit-pr/`, `agents/pr-babysitter.md`, and `check-protection.sh`, which checks the GitHub rulesets that hold the owner's gate. README tables, `.claude-plugin/plugin.json`, and evals.
 - GitHub: PR threads, the commit status `local-verification`, and labels on the linked issue.
 
 ## Constraints
