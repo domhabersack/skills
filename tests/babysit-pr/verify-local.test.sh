@@ -177,3 +177,39 @@ name="usage"
 run_usage() { code=0; "$script" >/dev/null 2>&1 || code=$?; }
 run_usage
 [[ $code == 2 ]] || fail "no PR should be a usage error, got $code"
+
+# Every Markdown list marker counts, so no list style turns into a success
+# that ran nothing.
+for marker in '*' '+' '1.'; do
+  name="list marker $marker"
+  printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n%s `exit 3` fails on purpose.\n' "$marker" >"$dir/marker.md"
+  setup "$dir/marker.md"
+  run
+  [[ $code == 1 ]] || fail "the command should run and fail, got $code: $out"
+  ! grep -q "state=success" "$CALLS" || fail "should not post success without running it: $(cat "$CALLS")"
+done
+
+name="single-branch clone"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `exit 3` fails on purpose.\n' >"$dir/single.md"
+setup "$dir/single.md"
+git clone -q --single-branch --branch feature "$dir/$name/origin" "$dir/$name/single"
+cd "$dir/$name/single"
+run
+[[ $code == 1 ]] || fail "should read the base CLAUDE.md and fail, got $code: $out"
+! grep -q "state=success" "$CALLS" || fail "should not post success without running the command: $(cat "$CALLS")"
+[[ -z "$(git for-each-ref refs/verify-local)" ]] || fail "the fetched refs should be deleted: $(git for-each-ref refs/verify-local)"
+
+name="redirections"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `grep -c change < change.txt > /dev/null` counts.\n' >"$dir/redirect.md"
+setup "$dir/redirect.md"
+run
+[[ $code == 0 ]] || fail "a command with < and > redirections is not a placeholder, got $code: $out"
+
+name="moved while fetching"
+claude "$dir/moved.md" 'touch "$MARK"'
+setup "$dir/moved.md"
+other="$(git -C "$dir/$name/origin" rev-parse main)"
+sed -i.bak "s/$sha/$other/" "$PRVIEW"
+run
+[[ $code == 1 && "$out" == *"moved past"* ]] || fail "should stop when the PR head differs from the fetched ref, got $code: $out"
+[[ ! -s "$CALLS" && ! -e "$MARK" ]] || fail "should post and run nothing"
