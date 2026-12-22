@@ -80,3 +80,105 @@ hook skills:pr-babysitter "git push"
 [[ $code == 2 ]] || fail "a plain push from main should be blocked, got exit $code"
 hook skills:pr-babysitter "git push -f"
 [[ $code == 2 ]] || fail "a plain force-push from main should be blocked, got exit $code"
+
+# Other spellings of the same commands: option placement, bundled short flags,
+# quoting, line continuations, wrappers, and merges or approvals through
+# GraphQL or a JSON body.
+git switch -q agent/11-x
+spellings=(
+  "gh -R o/r pr merge 5"
+  "gh pr -R o/r merge 5"
+  "gh --repo=o/r pr merge 5"
+  "GH_TOKEN=x gh pr merge 5"
+  "/opt/homebrew/bin/gh pr merge 5"
+  "(gh pr merge 5)"
+  "{ gh pr merge 5; }"
+  "true & gh pr merge 5"
+  "true |& gh pr merge 5"
+  "if true; then gh pr merge 5; fi"
+  "command gh pr merge 5"
+  "time gh pr merge 5"
+  "! gh pr merge 5"
+  "env GH_X=1 gh pr merge 5"
+  "xargs gh pr merge <<<5"
+  "eval 'gh pr merge 5'"
+  "bash -c 'gh pr merge 5'"
+  "sh -lc 'gh pr merge 5'"
+  'echo $(gh pr merge 5)'
+  'echo "$(gh pr merge 5)"'
+  'echo `gh pr merge 5`'
+  "gh pr review 5 --approve=true"
+  "gh pr review 5 -ab lgtm"
+  $'gh pr review 5 \\\n  --approve'
+  $'gh api repos/o/r/pulls/5/reviews \\\n  -f event=APPROVE'
+  "gh api repos/o/r/pulls/5/reviews -f 'event=APPROVE'"
+  "gh api repos/o/r/pulls/5/reviews/9/events -f event=APPROVE"
+  "gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: \"PR_x\", event: APPROVE}) { clientMutationId } }'"
+  "gh api graphql -f query='mutation { submitPullRequestReview(input: {pullRequestReviewId: \"R_x\", event: APPROVE}) { clientMutationId } }'"
+  "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"PR_x\"}) { clientMutationId } }'"
+  "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"PR_x\"}) { clientMutationId } }'"
+  "gh api repos/o/r/pulls/5/reviews --input - <<<'{\"event\": \"APPROVE\"}'"
+  "echo '{\"event\": \"APPROVE\"}' | gh api repos/o/r/pulls/5/reviews --input -"
+  "gh api repos/o/r/merges -f base=main -f head=agent/11-x"
+  "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc"
+  'git push origin "main"'
+  "git push origin 'HEAD:main'"
+  "git push origin @:main"
+  "git push -fu origin feature/x"
+  "git push -uf origin feature/x"
+  "git push --git-dir=.git origin +feature/x"
+  "git --git-dir .git push origin main"
+  "git --work-tree . push origin main"
+  "git push -o ci.skip origin main"
+  "git push --mirror"
+  "git push --all origin"
+  "git checkout main && git push"
+  "git switch main; git push origin"
+)
+for command in "${spellings[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# Text that only mentions a blocked command, in a quoted argument, is allowed.
+mentions=(
+  "git commit -m 'docs: run tests; gh pr merge is the owner step'"
+  "git commit -m \"fix: x; git push origin main is not allowed\""
+  "gh pr review 5 --comment -b 'pass -a to approve'"
+  "gh api repos/o/r/pulls/5/comments/9/replies -f body='I will not post event=APPROVE or call mergePullRequest'"
+  "gh api graphql -f query='mutation(\$id: ID!) { resolveReviewThread(input: {threadId: \$id}) { thread { isResolved } } }' -F id=T_1"
+  "gh api repos/o/r/pulls/5/reviews"
+  "git push origin agent/11-x 2>&1 | tail -1"
+  "git checkout -- main.txt && git push origin agent/11-x"
+)
+for command in "${mentions[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 0 ]] || fail "should allow, got exit $code: $command: $out"
+done
+
+# From the default branch, `@` is HEAD.
+git switch -q main
+hook skills:pr-babysitter "git push origin @"
+[[ $code == 2 ]] || fail "git push origin @ from main should be blocked, got exit $code"
+
+# Without origin/HEAD (a remote added with `git remote add`), the default
+# branch comes from the remote itself, here trunk.
+git init -q -b trunk "$dir/trunk-origin"
+git -C "$dir/trunk-origin" -c user.name=Test -c user.email=test@example.com \
+  -c commit.gpgsign=false commit -q --allow-empty -m "chore: start"
+git clone -q "$dir/trunk-origin" "$dir/trunk-repo"
+cd "$dir/trunk-repo"
+git remote set-head origin --delete
+git switch -q -c agent/11-x
+hook skills:pr-babysitter "git push origin trunk"
+[[ $code == 2 ]] || fail "a push to the default branch trunk should be blocked, got exit $code"
+git switch -q trunk
+hook skills:pr-babysitter "git push"
+[[ $code == 2 ]] || fail "a plain push from trunk should be blocked, got exit $code"
+
+# Without jq the script can't read its input. It says so and exits 1, which
+# Claude Code shows without blocking.
+mkdir "$dir/no-jq"
+code=0
+out="$(PATH="$dir/no-jq" /bin/bash "$script" <<<'{}' 2>&1)" || code=$?
+[[ $code == 1 && "$out" == *"jq is missing"* ]] || fail "without jq it should exit 1 and say why, got $code: $out"
