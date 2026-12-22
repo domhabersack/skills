@@ -28,8 +28,10 @@ block() {
 
 # The default branch: origin/HEAD, else what the remote says, else main.
 default_branch() {
-  local branch
-  branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  local branch=""
+  # A rename on GitHub leaves origin/HEAD pointing at a pruned branch.
+  git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null &&
+    branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
   branch="${branch#origin/}"
   [[ -n "$branch" ]] ||
     branch="$(GIT_TERMINAL_PROMPT=0 git ls-remote --symref origin HEAD 2>/dev/null |
@@ -40,6 +42,7 @@ default_branch() {
 # The branch a push without a refspec pushes: the one an earlier
 # `git checkout`/`git switch` in the same command moved to, else HEAD.
 switched_branch=""
+previous_branch=""
 git_options=()
 current_branch() {
   if [[ -n "$switched_branch" ]]; then
@@ -77,6 +80,8 @@ tokenize() {
       }
       return length(s) + 1
     }
+    # $(...), <(...), >(...) or `...` starting at i: queues its contents and
+    # returns the index after it.
     function substitution(s, i,    j) {
       if (substr(s, i, 1) == "`") {
         j = index(substr(s, i + 1), "`"); if (!j) j = length(s) - i + 1
@@ -124,7 +129,9 @@ tokenize() {
           continue
         }
         if (index(";&|()", c)) { flush_segment(); i++; continue }
+        if ((c == "<" || c == ">") && d == "(") { flush_word(); i = substitution(s, i); continue }
         if (c == "<" || c == ">") {
+          if (in_word && word ~ /^[0-9]+$/) { word = ""; in_word = 0 }
           flush_word()
           if (substr(s, i, 3) == "<<<") { i += 3; drop_next = 1; continue }
           if (substr(s, i, 2) == "<<") {
@@ -169,9 +176,23 @@ check_words() {
   while [[ $# -gt 0 ]]; do
     if [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then shift; continue; fi
     case "$1" in
-      '!' | '{' | '}' | then | do | else | elif | if | while | until | time | command | builtin | exec | nohup | nice | sudo)
+      '!' | '{' | '}' | then | do | else | elif | if | while | until | time | command | builtin | nohup)
         shift
         while [[ "${1:-}" == -* ]]; do shift; done
+        ;;
+      exec | nice | sudo | timeout)
+        local wrapper="$1"
+        shift
+        while [[ "${1:-}" == -* ]]; do
+          case "$wrapper $1" in
+            "exec -a" | "nice -n" | "timeout -s" | "timeout -k" | "timeout --signal" | "timeout --kill-after" | \
+              "sudo -u" | "sudo -g" | "sudo -U" | "sudo -C" | "sudo -h" | "sudo -p" | "sudo -r" | "sudo -t" | "sudo -D")
+              shift 2 || shift ;;
+            *) shift ;;
+          esac
+        done
+        # timeout's first operand is the duration.
+        [[ "$wrapper" == timeout ]] && { shift || true; }
         ;;
       env)
         shift
@@ -245,14 +266,17 @@ check_gh() {
 # the default branch's ref. The body is the fields plus any --input file, or
 # the whole command when --input reads stdin.
 check_api() {
-  local args=("$@") i arg endpoint="" seen_api=0 method="" writes=0 input="" body
+  local args=("$@") i arg endpoint="" seen_api=0 method="" writes=0 input="" body fields=() field
   for ((i = 0; i < ${#args[@]}; i++)); do
     arg="${args[i]}"
     case "$arg" in
       -X | --method) method="${args[i + 1]:-}"; i=$((i + 1)) ;;
       -X*) method="${arg#-X}" ;;
       --method=*) method="${arg#*=}" ;;
-      -f | -F | --field | --raw-field) writes=1; i=$((i + 1)) ;;
+      -f | -F | --field | --raw-field) writes=1; fields+=("${args[i + 1]:-}"); i=$((i + 1)) ;;
+      # gh also takes the value attached: -fkey=value, --field=key=value.
+      -f?* | -F?*) writes=1; fields+=("${arg:2}") ;;
+      --field=* | --raw-field=*) writes=1; fields+=("${arg#*=}") ;;
       --input) input="${args[i + 1]:-}"; writes=1; i=$((i + 1)) ;;
       -H | --header | -q | --jq | -t | --template | --hostname | --cache | -p | --preview | -R | --repo) i=$((i + 1)) ;;
       -*) ;;
@@ -266,16 +290,26 @@ check_api() {
     esac
   done
   body="${args[*]}"
+  # -F key=@file reads the value from a file.
+  for field in ${fields[@]+"${fields[@]}"}; do
+    [[ "$field" == *=@?* && -r "${field#*=@}" ]] && body+=" $(cat "${field#*=@}")"
+  done
   if [[ "$input" == - ]]; then
     body+=" $command"
   elif [[ -n "$input" && -r "$input" ]]; then
     body+=" $(cat "$input")"
   fi
   method="$(tr '[:lower:]' '[:upper:]' <<<"$method")"
+  endpoint="${endpoint%%[?#]*}"
+  endpoint="${endpoint#http*://*/}"
   endpoint="${endpoint#/}"
+  endpoint="${endpoint%/}"
 
   if [[ "$endpoint" == graphql ]]; then
-    [[ "$body" =~ (mergePullRequest|enablePullRequestAutoMerge|mergeBranch)[[:space:]]*\( ]] &&
+    # The query can come from a variable or a here-document inside $(...),
+    # which the fields don't show, so the whole command counts.
+    body+=" $command"
+    [[ "$body" =~ (mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)[[:space:]]*\( ]] &&
       block "a merge through the GraphQL API"
     [[ "$body" =~ (addPullRequestReview|submitPullRequestReview)[[:space:]]*\( && "$body" == *APPROVE* ]] &&
       block "an approving review through the GraphQL API"
@@ -286,8 +320,8 @@ check_api() {
     block "a merge through the API"
   fi
   if [[ "$endpoint" =~ (^|/)pulls/[0-9]+/reviews(/[0-9]+/events)?$ ]]; then
-    for arg in "${args[@]}"; do
-      [[ "$arg" == event=APPROVE ]] && block "an approving review through the API"
+    for field in ${fields[@]+"${fields[@]}"}; do
+      [[ "$field" == event=APPROVE ]] && block "an approving review through the API"
     done
     [[ -n "$input" && "$body" == *APPROVE* ]] && block "an approving review through the API"
   fi
@@ -317,18 +351,27 @@ check_git() {
 }
 
 # Remembers the branch `git checkout`/`git switch` moves to, for a later push
-# in the same command. `git checkout -- <file>` moves nowhere.
+# in the same command. `git checkout -- <file>` moves nowhere. `-` and @{-1}
+# go back to the branch before.
 note_switch() {
-  local arg
+  local arg target=""
   for arg in "$@"; do [[ "$arg" == -- ]] && return 0; done
-  while [[ $# -gt 0 ]]; do
+  while [[ $# -gt 0 && -z "$target" ]]; do
     case "$1" in
-      -b | -B | -c | -C | --orphan) switched_branch="${2:-}"; return 0 ;;
-      -) switched_branch=""; return 0 ;;
+      -b | -B | -c | -C | --orphan) target="${2:-}"; break ;;
+      - | @{-1})
+        target="$previous_branch"
+        [[ -n "$target" ]] ||
+          target="$(git ${git_options[@]+"${git_options[@]}"} rev-parse --abbrev-ref @{-1} 2>/dev/null || true)"
+        break
+        ;;
       -*) shift ;;
-      *) switched_branch="$1"; return 0 ;;
+      *) target="$1" ;;
     esac
   done
+  [[ -n "$target" ]] || return 0
+  previous_branch="$(current_branch)"
+  switched_branch="$target"
   return 0
 }
 
@@ -358,10 +401,15 @@ check_push() {
       ref_force=1
       refspec="${refspec#+}"
     fi
+    # `:` pushes every branch both sides have, like --all.
+    [[ "$refspec" == : ]] && block "git push :, which includes the default branch"
     destination="${refspec##*:}"
     [[ "$destination" == HEAD || "$destination" == @ ]] && destination="$branch"
-    destination="${destination#refs/heads/}"
-    [[ "$destination" == "$default" ]] && block "a push to the default branch ($default)"
+    # git expands heads/<name> to refs/heads/<name> too.
+    destination="${destination#refs/}"
+    destination="${destination#heads/}"
+    # shellcheck disable=SC2053 # a glob destination such as refs/heads/* matches
+    [[ "$default" == $destination ]] && block "a push to the default branch ($default)"
     [[ $ref_force == 1 && "$destination" != agent/* ]] && block "a force-push to $destination"
   done
   return 0

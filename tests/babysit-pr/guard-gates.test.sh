@@ -214,11 +214,14 @@ done
 # `git switch -` and `@{-1}` go back to the branch before, here main.
 git switch -q main
 git switch -q agent/11-x
-for command in "git switch - && git push" "git checkout @{-1} && git push" \
-  "git switch feature/y && git switch - && git push origin HEAD"; do
+for command in "git switch - && git push" "git checkout @{-1} && git push"; do
   hook skills:pr-babysitter "$command"
   [[ $code == 2 ]] || fail "going back to main, then pushing, should be blocked, got exit $code: $command"
 done
+git switch -q main
+hook skills:pr-babysitter "git switch feature/y && git switch - && git push origin HEAD"
+[[ $code == 2 ]] || fail "from main, switching away and back, then pushing HEAD, should be blocked, got exit $code"
+git switch -q agent/11-x
 hook skills:pr-babysitter "git switch main && git switch - && git push"
 [[ $code == 0 ]] || fail "switching to main and back to agent/11-x, then pushing, should be allowed, got exit $code: $out"
 hook skills:pr-babysitter "gh api repos/o/r/pulls/5/reviews -fevent=COMMENT -fbody=ok"
