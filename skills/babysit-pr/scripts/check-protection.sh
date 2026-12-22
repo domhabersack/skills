@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Decides whether the pr-babysitter agent may work on a PR: only when GitHub's
 # rulesets on the PR's base branch hold the owner's gate for the gh account in
-# use. /babysit-pr runs it before it hands a PR to the agent. It only reads
-# the API and changes nothing.
+# use, which git push from this clone must authenticate as too. /babysit-pr
+# runs it from the clone before it hands a PR to the agent. It only reads and
+# changes nothing.
 #
 # Usage: check-protection.sh <owner/repo> <base branch>
 # Exit codes: 0 protected, 1 refused (each missing setting on stdout),
@@ -141,6 +142,28 @@ else
   done < <(jq -r '.errors[] | .message' <<<"$errors")
 fi
 
+# git push uses git's own credentials, not gh's, so it must go out as the
+# account the rules were read for.
+push_url="$(git remote get-url --push origin 2>/dev/null || true)"
+case "$push_url" in
+  git@github.com:* | ssh://git@github.com/*)
+    greeting="$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 git@github.com 2>&1 || true)"
+    pusher="$(sed -n 's/^Hi \([^!]*\)!.*/\1/p' <<<"$greeting" | head -n 1)"
+    if [[ -z "$pusher" ]]; then
+      missing+=("git push from this clone going out as @$login: GitHub didn't greet the SSH key for origin with an account")
+    elif [[ "$(tr '[:upper:]' '[:lower:]' <<<"$pusher")" != "$login_lower" ]]; then
+      missing+=("git push from this clone going out as @$login: origin uses SSH, and the loaded key pushes as @$pusher")
+    fi
+    ;;
+  https://github.com/*)
+    helper="$(git config --get-urlmatch credential.helper https://github.com 2>/dev/null || true)"
+    [[ "$helper" == *'gh auth git-credential' ]] ||
+      missing+=("git push from this clone going out as @$login: origin uses HTTPS, so run \`gh auth setup-git\` to have git use gh's account")
+    ;;
+  "") missing+=("git push from this clone going out as @$login: the clone has no origin remote") ;;
+  *) missing+=("git push from this clone going out as @$login: origin ($push_url) isn't a github.com remote the check can confirm") ;;
+esac
+
 case "$auto_merge" in
   false) ;;
   true) missing+=("auto-merge turned off in the repository settings, so an approval doesn't merge for the agent") ;;
@@ -153,4 +176,4 @@ if [[ ${#missing[@]} -gt 0 ]]; then
   echo "The README's \"Merge gate and local verification\" section lists the settings."
   exit 1
 fi
-echo "protected: merging into $repo's $branch needs a code owner's approval, and @$login can't bypass it."
+echo "protected: merging into $repo's $branch needs a code owner's approval, and @$login, which git pushes as here, can't bypass it."
