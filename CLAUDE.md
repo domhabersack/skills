@@ -27,7 +27,7 @@ Run the tests and both lint commands before calling a change done, and show thei
 ```
 $ tests/run.sh
 PASS tests/adopt-ai-sdlc/labels.test.sh
-PASS tests/babysit-pr/guard-gates.test.sh
+PASS tests/babysit-pr/check-protection.test.sh
 PASS tests/babysit-pr/pr-labels.test.sh
 PASS tests/babysit-pr/trusted-pr.test.sh
 PASS tests/babysit-pr/trusted-threads.test.sh
