@@ -83,6 +83,9 @@ trap cleanup EXIT
 git worktree add -q --detach "$work/tree" "$sha"
 
 comment="$work/comment.md"
+# GitHub rejects comments over 65536 characters, so each command's output gets
+# an equal share of 60000 bytes, cut back to whole UTF-8 characters.
+share=$((60000 / ${#commands[@]}))
 printf '## Local verification of %s\n\n' "$sha" >"$comment"
 result=success
 description="passed: ${#commands[@]} before-merge commands"
@@ -95,7 +98,7 @@ for command in "${commands[@]}"; do
   (cd "$work/tree" && bash -c "$command") >"$work/output" 2>&1 || code=$?
   {
     printf '$ %s\nexit %s\n\n<details><summary>Last 50 lines of output</summary>\n\n````text\n' "$command" "$code"
-    tail -n 50 "$work/output"
+    tail -n 50 "$work/output" | tail -c "$share" | { iconv -c -f UTF-8 -t UTF-8 || true; }
     printf '````\n\n</details>\n\n'
   } >>"$comment"
   if [[ $code != 0 ]]; then
