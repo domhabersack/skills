@@ -176,6 +176,67 @@ git switch -q trunk
 hook skills:pr-babysitter "git push"
 [[ $code == 2 ]] || fail "a plain push from trunk should be blocked, got exit $code"
 
+# Spellings from the second review: gh's attached flag values, a query string
+# on the endpoint, a here-document query, wrappers that take an argument,
+# git's own ref expansion, process substitution, and a leading fd redirect.
+cd "$dir/repo"
+git switch -q agent/11-x
+more_spellings=(
+  "gh api repos/o/r/pulls/5/reviews -fevent=APPROVE"
+  "gh api repos/o/r/pulls/5/reviews --field=event=APPROVE"
+  "gh api repos/o/r/pulls/5/reviews --raw-field=event=APPROVE"
+  "gh api repos/o/r/pulls/5/reviews -Fevent=APPROVE"
+  "gh api repos/o/r/pulls/5/reviews/9/events -fevent=APPROVE"
+  "gh api repos/o/r/merges --field=base=main --field=head=agent/11-x"
+  "gh api repos/o/r/git/refs/heads/main --field=sha=abc --field=force=true"
+  "gh api -X PUT 'repos/o/r/pulls/5/merge?merge_method=squash'"
+  "gh api -X PUT repos/o/r/pulls/5/merge/"
+  "gh api 'repos/o/r/pulls/5/reviews?x=1' -f event=APPROVE"
+  $'gh api graphql -f query="$(cat <<\'EOF\'\nmutation { mergePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } }\nEOF\n)"'
+  $'gh api graphql -f query="$(cat <<\'EOF\'\nmutation { addPullRequestReview(input: {pullRequestId: "PR_x", event: APPROVE}) { clientMutationId } }\nEOF\n)"'
+  "gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: \"PR_x\"}) { clientMutationId } }'"
+  "timeout 60 gh pr merge 5"
+  "timeout -s KILL 60 gh pr merge 5"
+  "nice -n 10 gh pr merge 5"
+  "sudo -u someone gh pr merge 5"
+  "git push origin HEAD:heads/main"
+  "git push origin heads/main"
+  "git push origin 'refs/heads/*:refs/heads/*'"
+  "git push origin :"
+  "cat <(gh pr merge 5)"
+  "2>/dev/null gh pr merge 5"
+)
+for command in "${more_spellings[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# `git switch -` and `@{-1}` go back to the branch before, here main.
+git switch -q main
+git switch -q agent/11-x
+for command in "git switch - && git push" "git checkout @{-1} && git push" \
+  "git switch feature/y && git switch - && git push origin HEAD"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "going back to main, then pushing, should be blocked, got exit $code: $command"
+done
+hook skills:pr-babysitter "git switch main && git switch - && git push"
+[[ $code == 0 ]] || fail "switching to main and back to agent/11-x, then pushing, should be allowed, got exit $code: $out"
+hook skills:pr-babysitter "gh api repos/o/r/pulls/5/reviews -fevent=COMMENT -fbody=ok"
+[[ $code == 0 ]] || fail "a comment review with attached fields should be allowed, got exit $code: $out"
+
+# After a rename from master to main on GitHub, a clone keeps origin/HEAD
+# pointing at the pruned origin/master until `git remote set-head origin -a`.
+git init -q -b master "$dir/renamed-origin"
+git -C "$dir/renamed-origin" -c user.name=Test -c user.email=test@example.com \
+  -c commit.gpgsign=false commit -q --allow-empty -m "chore: start"
+git clone -q "$dir/renamed-origin" "$dir/renamed-repo"
+git -C "$dir/renamed-origin" branch -m master main
+cd "$dir/renamed-repo"
+git fetch -q --prune origin
+git switch -q -c agent/11-x origin/main
+hook skills:pr-babysitter "git push origin HEAD:main"
+[[ $code == 2 ]] || fail "a push to main should be blocked when origin/HEAD still names the pruned master, got exit $code"
+
 # Without jq the script can't read its input. It says so and exits 1, which
 # Claude Code shows without blocking.
 mkdir "$dir/no-jq"
