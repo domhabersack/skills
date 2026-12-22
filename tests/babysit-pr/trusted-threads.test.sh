@@ -95,8 +95,10 @@ act '[.act[] | select(.kind == "comment" and .url == "https://x/c3" and .body ==
   "a write user's PR comment after the last push should be acted on"
 act '[.not_acted_on[] | select(.kind == "comment" and .url == "https://x/c4" and .author == "visitor")] | length == 1' \
   "a read user's PR comment after the last push should be listed as not acted on (R2)"
-act '[.act[], .not_acted_on[] | select(.url == "https://x/c5" or .url == "https://x/c6" or .url == "https://x/r3")] | length == 0' \
-  "comments from before the last push, local-verification output, and empty comment reviews should be left out"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/c5")] | length == 1' \
+  "an unanswered write user's comment from before the last push should stay on the act list"
+act '[.act[], .not_acted_on[] | select(.url == "https://x/c6" or .url == "https://x/r3")] | length == 0' \
+  "local-verification output and empty comment reviews should be left out"
 act '.changes_requested == true' "a write user's standing change request should set changes_requested"
 
 # Review states: the latest decisive review per reviewer counts. A change
@@ -119,7 +121,7 @@ run octocat/hello 7
 [[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
 act '[.act[] | select(.kind == "review" and .author == "teammate")] | length == 1' \
   "a change request with an empty body should be acted on"
-act '[.act[] | select(.kind == "review" and .author == "keeper")] | length == 0' \
+act '[.act[] | select(.url == "https://x/r2")] | length == 0' \
   "a change request the same reviewer later approved should not be acted on"
 act '.changes_requested == true' "teammate's change request still stands"
 
@@ -138,7 +140,10 @@ cat >"$GRAPHQL" <<'JSON'
 }}}}
 JSON
 run octocat/hello 7
-act '[.act[] | select(.kind == "review")] | length == 0' "a change request from before the last push should leave the act list"
+act '[.act[] | select(.url == "https://x/r1")] | length == 1' \
+  "an unanswered change request from before the last push should stay on the act list"
+act '[.act[] | select(.url == "https://x/r2" or .url == "https://x/r3")] | length == 0' \
+  "a change request the reviewer later approved, and an approval with no body, should leave the act list"
 act '.changes_requested == true' "a change request from before the last push should still set changes_requested"
 act '[.act[] | select(.kind == "verdict")] | length == 0' "a verdict on an older commit should not be acted on"
 

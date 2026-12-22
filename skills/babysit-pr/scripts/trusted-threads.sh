@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Lists what /babysit-pr may act on in a pull request, from users with write,
-# maintain, or admin permission: unresolved review threads, change requests and
-# PR comments made since the last push, and the latest review-change verdict if
-# it requested changes on the current head. Everything else that is open goes
-# under not_acted_on with its URL and author only, so text from untrusted users
-# never reaches the agent. changes_requested says whether a write user's latest
+# maintain, or admin permission: unresolved review threads, reviews and PR
+# comments that no write user has answered with a comment carrying
+# `<!-- babysit-pr: answered <url> -->`, change requests with no body made
+# since the last push, and the latest review-change verdict if it requested
+# changes on the current head. A reviewer's approval supersedes their earlier
+# reviews. Open threads, and reviews and comments since the last push, from
+# everyone else go under not_acted_on with their URL and author only, so text
+# from untrusted users never reaches the agent. changes_requested says whether a write user's latest
 # review still requests changes, for the pr:changes-requested label.
 #
 # Usage: trusted-threads.sh <owner/repo> <pr>
@@ -15,7 +18,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,15s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,17s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
@@ -86,15 +89,27 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
   def verdict_marker: contains("<!-- review-change:");
+  def answer_marker: contains("<!-- babysit-pr");
   $head[0].data.repository.pullRequest as $pr
   | ($pr.commits.nodes[0].commit.committedDate // "") as $pushed
   | [$t[0][] | select(.isResolved | not)] as $threads
+  # URLs a write user answered with `<!-- babysit-pr: answered <url>... -->`.
+  | [$c[0][] | select((.author.login | ok) and (.body | answer_marker))
+      | .body | scan("<!-- babysit-pr: answered ([^>]*?) -->") | .[0] | splits("\\s+") | select(. != "")] as $answered
+  # Each reviewer'"'"'s latest approval supersedes their earlier reviews.
+  | ([$r[0][] | select(.state == "APPROVED")] | group_by(.author.login)
+      | map({key: .[0].author.login, value: (map(.submittedAt) | max)}) | from_entries) as $approved_at
+  | [$r[0][] | select(.state != "DISMISSED" and (.body // "") != "")] as $with_body
+  | [$with_body[] | select((.author.login | ok) and (.url as $u | any($answered[]; . == $u) | not)
+      and (.state == "APPROVED" or .submittedAt > ($approved_at[.author.login] // "")))] as $open_reviews
   # The latest approving, requesting, or dismissed review of each reviewer.
   | [$r[0][] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
     | group_by(.author.login) | map(max_by(.submittedAt)) | map(select(.state == "CHANGES_REQUESTED")) as $requests
-  | [$requests[] | select(.submittedAt > $pushed)] as $new_requests
-  | [$c[0][] | select(.createdAt > $pushed)
-      | select((.body | verdict_marker) or (.body | startswith("## Local verification of")) | not)] as $new_comments
+  # A change request with no body has nothing to answer: a push closes it.
+  | [$requests[] | select((.body // "") == "" and .submittedAt > $pushed)] as $new_bare_requests
+  | [$c[0][] | select(.author.login | ok)
+      | select((.body | verdict_marker) or (.body | answer_marker) or (.body | startswith("## Local verification of")) | not)
+      | select(.url as $u | any($answered[]; . == $u) | not)] as $open_comments
   | [$c[0][] | select(.body | verdict_marker)
       | .tally = (try (.body | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
   | {
@@ -104,17 +119,22 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
              author: .comments.nodes[0].author.login,
              body: ([.comments.nodes[] | select(.author.login | ok) | "\(.author.login): \(.body)"] | join("\n\n")),
              url: .comments.nodes[0].url}]
-        + [$new_requests[] | select(.author.login | ok) | {kind: "review", author: .author.login, body, url}]
-        + [$new_comments[] | select(.author.login | ok) | {kind: "comment", author: .author.login, body, url}]
+        + [$open_reviews[], ($new_bare_requests[] | select(.author.login | ok))
+            | {kind: "review", author: .author.login, body, url}]
+        + [$open_comments[] | {kind: "comment", author: .author.login, body, url}]
         + ([$verdicts[] | select(.author.login | ok)] | if length > 0 then [last
             | select(.tally.sha == $pr.headRefOid and .tally.verdict == "changes-requested")
             | {kind: "verdict", author: .author.login, body, url}] else [] end)
       ),
+      # Strangers can'"'"'t be answered for, so only what came after the last push.
       not_acted_on: (
         [$threads[] | select(.comments.nodes[0].author.login | ok | not)
           | {kind: "thread", author: .comments.nodes[0].author.login, url: .comments.nodes[0].url}]
-        + [$new_requests[] | select(.author.login | ok | not) | {kind: "review", author: .author.login, url}]
-        + [$new_comments[] | select(.author.login | ok | not) | {kind: "comment", author: .author.login, url}]
+        + [$r[0][] | select((.author.login | ok | not) and .submittedAt > $pushed
+            and (.state == "CHANGES_REQUESTED" or (.state != "DISMISSED" and (.body // "") != "")))
+            | {kind: "review", author: .author.login, url}]
+        + [$c[0][] | select((.author.login | ok | not) and .createdAt > $pushed and (.body | verdict_marker | not))
+            | {kind: "comment", author: .author.login, url}]
         + [$verdicts[] | select(.author.login | ok | not) | {kind: "verdict", author: .author.login, url}]
       ),
       changes_requested: ([$requests[] | select(.author.login | ok)] | length > 0)
