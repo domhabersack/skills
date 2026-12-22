@@ -18,10 +18,26 @@ case "$2" in
   user) file="$FIX/user.json" ;;
   repos/octocat/hello) file="$FIX/repo.json" ;;
   "repos/octocat/hello/rules/branches/main?per_page=100") file="$FIX/rules.json" ;;
+  "repos/octocat/hello/rules/branches/"*"?per_page=100")
+    branch="${2#repos/octocat/hello/rules/branches/}"
+    file="$FIX/rules-${branch%\?per_page=100}.json"
+    ;;
+  "repos/octocat/hello/codeowners/errors?ref="*) file="$FIX/codeowners-errors.json" ;;
+  orgs/*/teams/*/memberships/agent-bot)
+    team="${2#orgs/}"
+    team="${team%/memberships/agent-bot}"
+    team="${team/\/teams\//-}"
+    if [[ -f "$FIX/member-$team.502" ]]; then
+      echo '{"message":"Server Error","status":"502"}'
+      echo 'gh: Server Error (HTTP 502)' >&2
+      exit 1
+    fi
+    file="$FIX/member-$team.json"
+    ;;
   repos/octocat/hello/rulesets/*) file="$FIX/ruleset-${2##*/}.json" ;;
-  "repos/octocat/hello/contents/"*"?ref=main")
+  "repos/octocat/hello/contents/"*"?ref="*)
     path="${2#repos/octocat/hello/contents/}"
-    path="${path%\?ref=main}"
+    path="${path%\?ref=*}"
     if [[ -f "$FIX/contents/$path.502" ]]; then
       echo '{"message":"Server Error","status":"502"}'
       echo 'gh: Server Error (HTTP 502)' >&2
@@ -47,22 +63,24 @@ chmod +x "$dir/bin/gh"
 export PATH="$dir/bin:$PATH" FIX="$dir/fix"
 
 fail() { echo "  $name: $1" >&2; exit 1; }
-run() { code=0; out="$("$script" octocat/hello 2>&1)" || code=$?; }
+# run [base branch]: the script's exit code and output, for main by default.
+run() { code=0; out="$("$script" octocat/hello "${1:-main}" 2>&1)" || code=$?; }
 
 # A repository with every setting R10 requires.
 protected() {
   rm -rf "$FIX"
   mkdir -p "$FIX/contents/.github"
   echo '{"login": "agent-bot"}' >"$FIX/user.json"
-  echo '{"default_branch": "main", "allow_auto_merge": false}' >"$FIX/repo.json"
+  echo '{"default_branch": "main", "allow_auto_merge": false, "permissions": {"admin": false, "push": true}}' >"$FIX/repo.json"
   cat >"$FIX/rules.json" <<'JSON'
 [
   {"type": "deletion", "ruleset_id": 1, "parameters": null},
   {"type": "non_fast_forward", "ruleset_id": 1, "parameters": null},
-  {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1, "require_code_owner_review": true}}
+  {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1, "require_code_owner_review": true, "require_last_push_approval": true, "dismiss_stale_reviews_on_push": false}}
 ]
 JSON
   echo '{"id": 1, "current_user_can_bypass": "never"}' >"$FIX/ruleset-1.json"
+  echo '{"errors": []}' >"$FIX/codeowners-errors.json"
   printf '# Owners\n*.md @docs-team\n*       @octocat\n' >"$FIX/contents/.github/CODEOWNERS"
 }
 # expect_missing <words the output must contain>
@@ -96,8 +114,8 @@ cat >"$FIX/rules.json" <<'JSON'
 [
   {"type": "deletion", "ruleset_id": 1, "parameters": null},
   {"type": "non_fast_forward", "ruleset_id": 1, "parameters": null},
-  {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1, "require_code_owner_review": false}},
-  {"type": "pull_request", "ruleset_id": 2, "parameters": {"required_approving_review_count": 0, "require_code_owner_review": true}}
+  {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1, "require_code_owner_review": false, "require_last_push_approval": false, "dismiss_stale_reviews_on_push": false}},
+  {"type": "pull_request", "ruleset_id": 2, "parameters": {"required_approving_review_count": 0, "require_code_owner_review": true, "require_last_push_approval": true, "dismiss_stale_reviews_on_push": false}}
 ]
 JSON
 echo '{"id": 2, "current_user_can_bypass": "never"}' >"$FIX/ruleset-2.json"
@@ -165,18 +183,18 @@ expect_missing "owner for *"
 
 name="auto-merge on"
 protected
-echo '{"default_branch": "main", "allow_auto_merge": true}' >"$FIX/repo.json"
+echo '{"default_branch": "main", "allow_auto_merge": true, "permissions": {"admin": false}}' >"$FIX/repo.json"
 expect_missing "auto-merge"
 
 name="auto-merge unreadable"
 protected
-echo '{"default_branch": "main", "allow_auto_merge": null}' >"$FIX/repo.json"
+echo '{"default_branch": "main", "allow_auto_merge": null, "permissions": {"admin": false}}' >"$FIX/repo.json"
 expect_missing "auto-merge"
 
 name="every missing setting is named"
 protected
 echo '[]' >"$FIX/rules.json"
-echo '{"default_branch": "main", "allow_auto_merge": true}' >"$FIX/repo.json"
+echo '{"default_branch": "main", "allow_auto_merge": true, "permissions": {"admin": false}}' >"$FIX/repo.json"
 rm "$FIX/contents/.github/CODEOWNERS"
 run
 [[ $code == 1 && "$out" == *"pull request"* && "$out" == *"CODEOWNERS"* && "$out" == *"auto-merge"* ]] ||
@@ -243,7 +261,107 @@ for fixture in user repo ruleset-1; do
   [[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
 done
 
+name="approvals survive a push after them"
+protected
+jq 'map(if .type == "pull_request" then .parameters += {"dismiss_stale_reviews_on_push": false, "require_last_push_approval": false} else . end)' \
+  "$FIX/rules.json" >"$FIX/r" && mv "$FIX/r" "$FIX/rules.json"
+expect_missing "most recent push"
+
+name="stale approvals dismissed on push"
+protected
+jq 'map(if .type == "pull_request" then .parameters += {"dismiss_stale_reviews_on_push": true, "require_last_push_approval": false} else . end)' \
+  "$FIX/rules.json" >"$FIX/r" && mv "$FIX/r" "$FIX/rules.json"
+run
+[[ $code == 0 ]] || fail "should pass, got $code: $out"
+
+name="an admin gh account"
+protected
+echo '{"default_branch": "main", "allow_auto_merge": false, "permissions": {"admin": true, "push": true}}' >"$FIX/repo.json"
+expect_missing "admin"
+
+name="permissions missing from the repository response"
+protected
+echo '{"default_branch": "main", "allow_auto_merge": false}' >"$FIX/repo.json"
+run
+[[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+for pattern in '**' '/**'; do
+  name="CODEOWNERS with $pattern as the catch-all"
+  protected
+  printf '%s @octocat\n' "$pattern" >"$FIX/contents/.github/CODEOWNERS"
+  run
+  [[ $code == 0 ]] || fail "should pass, got $code: $out"
+
+  name="CODEOWNERS whose later $pattern rule names the gh account"
+  protected
+  printf '* @octocat\n%s @agent-bot\n' "$pattern" >"$FIX/contents/.github/CODEOWNERS"
+  expect_missing "agent-bot"
+
+  name="CODEOWNERS whose later $pattern rule names no one"
+  protected
+  printf '* @octocat\n%s\n' "$pattern" >"$FIX/contents/.github/CODEOWNERS"
+  expect_missing "owner for *"
+done
+
+name="CODEOWNERS with a path rule that names no one"
+protected
+printf '* @octocat\n/docs/\n' >"$FIX/contents/.github/CODEOWNERS"
+expect_missing "owner for /docs/"
+
+name="CODEOWNERS with a path rule that names the gh account"
+protected
+printf '* @octocat\n/docs/ @agent-bot\n' >"$FIX/contents/.github/CODEOWNERS"
+expect_missing "names @agent-bot"
+
+name="a team owner without the gh account"
+protected
+printf '* @octo-org/maintainers\n' >"$FIX/contents/.github/CODEOWNERS"
+run
+[[ $code == 0 ]] || fail "should pass, got $code: $out"
+
+name="a team owner that contains the gh account"
+protected
+printf '* @octo-org/maintainers\n' >"$FIX/contents/.github/CODEOWNERS"
+echo '{"state": "active"}' >"$FIX/member-octo-org-maintainers.json"
+expect_missing "member of @octo-org/maintainers"
+
+name="a team owner that can't be read"
+protected
+printf '* @octo-org/maintainers\n' >"$FIX/contents/.github/CODEOWNERS"
+touch "$FIX/member-octo-org-maintainers.502"
+run
+[[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+name="an email owner"
+protected
+printf '* octocat@example.com\n' >"$FIX/contents/.github/CODEOWNERS"
+expect_missing "email"
+
+name="a CODEOWNERS error"
+protected
+echo '{"errors": [{"line": 3, "message": "Unknown owner on line 3: make sure @octocat exists and has write access to the repository"}]}' \
+  >"$FIX/codeowners-errors.json"
+expect_missing "Unknown owner on line 3"
+
+name="CODEOWNERS errors that can't be read"
+protected
+rm "$FIX/codeowners-errors.json"
+run
+[[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+name="reads the base branch it's given"
+protected
+echo '[]' >"$FIX/rules-release.json"
+run release
+[[ $code == 1 && "$out" == *"pull request"* && "$out" == *"release"* ]] || fail "should refuse for release, got $code: $out"
+cp "$FIX/rules.json" "$FIX/rules-release.json"
+run release
+[[ $code == 0 && "$out" == *"release"* ]] || fail "should pass for release, got $code: $out"
+
 name="usage"
-code=0
-out="$("$script" 2>&1)" || code=$?
-[[ $code == 2 ]] || fail "should exit 2 without a repository, got $code"
+for args in "" "octocat/hello"; do
+  code=0
+  # shellcheck disable=SC2086
+  out="$("$script" $args 2>&1)" || code=$?
+  [[ $code == 2 ]] || fail "should exit 2 without a repository and a branch, got $code for '$args'"
+done
