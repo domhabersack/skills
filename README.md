@@ -65,7 +65,6 @@ It reads the commands from the base branch's `CLAUDE.md`, runs them in a tempora
   plugin.json        plugin manifest (version lives here)
 skills/<name>/SKILL.md   one directory per skill
 agents/<name>.md         one file per subagent
-hooks/hooks.json         plugin hooks (Claude Code plugin only)
 templates/               copy-paste starting points (not published)
 evals/                   eval cases, fixtures, and the runner
 tests/                   unit tests for the scripts that skills and agents run
