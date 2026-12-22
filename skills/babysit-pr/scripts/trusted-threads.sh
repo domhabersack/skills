@@ -5,8 +5,8 @@
 # `<!-- babysit-pr: answered <url> -->`, change requests with no body made
 # since the last push, and the latest review-change verdict if it requested
 # changes on the current head. A reviewer's approval supersedes their earlier
-# reviews. Open threads, and reviews and comments since the last push, from
-# everyone else go under not_acted_on with their URL and author only, so text
+# reviews. Open threads, and unanswered reviews and comments, from everyone
+# else go under not_acted_on with their URL and author only, so text
 # from untrusted users never reaches the agent. changes_requested says whether a write user's latest
 # review still requests changes, for the pr:changes-requested label.
 #
@@ -97,7 +97,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   | [$c[0][] | select((.author.login | ok) and (.body | answer_marker))
       | .body | scan("<!-- babysit-pr: answered ([^>]*?) -->") | .[0] | splits("\\s+") | select(. != "")] as $answered
   # Each reviewer'"'"'s latest approval supersedes their earlier reviews.
-  | ([$r[0][] | select(.state == "APPROVED")] | group_by(.author.login)
+  | ([$r[0][] | select(.state == "APPROVED" and .author != null)] | group_by(.author.login)
       | map({key: .[0].author.login, value: (map(.submittedAt) | max)}) | from_entries) as $approved_at
   | [$r[0][] | select(.state != "DISMISSED" and (.body // "") != "")
       | select((.author.login | ok) and (.url | IN($answered[]) | not)
@@ -126,14 +126,14 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
             | select(.tally.sha == $pr.headRefOid and .tally.verdict == "changes-requested")
             | {kind: "verdict", author: .author.login, body, url}] else [] end)
       ),
-      # Strangers can'"'"'t be answered for, so only what came after the last push.
+      # Strangers'"'"' reviews and comments stay listed until a write user answers them.
       not_acted_on: (
         [$threads[] | select(.comments.nodes[0].author.login | ok | not)
           | {kind: "thread", author: .comments.nodes[0].author.login, url: .comments.nodes[0].url}]
-        + [$r[0][] | select((.author.login | ok | not) and .submittedAt > $pushed
+        + [$r[0][] | select((.author.login | ok | not) and (.url | IN($answered[]) | not)
             and (.state == "CHANGES_REQUESTED" or (.state != "DISMISSED" and (.body // "") != "")))
             | {kind: "review", author: .author.login, url}]
-        + [$c[0][] | select((.author.login | ok | not) and .createdAt > $pushed and (.body | verdict_marker | not))
+        + [$c[0][] | select((.author.login | ok | not) and (.url | IN($answered[]) | not) and (.body | verdict_marker | not))
             | {kind: "comment", author: .author.login, url}]
         + [$verdicts[] | select(.author.login | ok | not) | {kind: "verdict", author: .author.login, url}]
       ),
