@@ -10,14 +10,16 @@ trap 'rm -rf "$dir"' EXIT
 mkdir "$dir/bin"
 cat >"$dir/bin/gh" <<'GH'
 #!/usr/bin/env bash
-# Fake gh: `api graphql` prints $GRAPHQL; `api repos/<o>/<r>/collaborators/<login>/permission`
-# prints the login's permission from $PERMS ("login permission" lines), or
-# fails like GitHub's 404 for a non-collaborator.
+# Fake gh: `api graphql` prints $GRAPHQL, or $GRAPHQL2 when asked for the page
+# after cursor c1; `api repos/<o>/<r>/collaborators/<login>/permission` prints
+# the login's permission from $PERMS ("login permission" lines), fails like
+# GitHub's 404 for a non-collaborator, and like a rate limit for $RATE_LIMITED.
 [[ -n "${GH_FAIL:-}" ]] && { echo "gh: HTTP 502" >&2; exit 1; }
 if [[ "$1 $2" == "api graphql" ]]; then
-  cat "$GRAPHQL"
+  if [[ " $* " == *" after=c1 "* ]]; then cat "$GRAPHQL2"; else cat "$GRAPHQL"; fi
 elif [[ "$1" == api && "$2" =~ ^repos/[^/]+/[^/]+/collaborators/([^/]+)/permission$ ]]; then
   login="${BASH_REMATCH[1]}"
+  [[ "$login" == "${RATE_LIMITED:-}" ]] && { echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }
   perm="$(awk -v l="$login" '$1 == l { print $2 }' "$PERMS")"
   [[ -n "$perm" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
   echo "$perm"
@@ -27,7 +29,7 @@ else
 fi
 GH
 chmod +x "$dir/bin/gh"
-export PATH="$dir/bin:$PATH" GRAPHQL="$dir/graphql.json" PERMS="$dir/perms"
+export PATH="$dir/bin:$PATH" GRAPHQL="$dir/graphql.json" GRAPHQL2="$dir/graphql2.json" PERMS="$dir/perms"
 
 fail() { echo "  $1" >&2; exit 1; }
 
@@ -42,6 +44,7 @@ printf '%s\n' "owner admin" "teammate write" "keeper maintain" "visitor read" >"
 cat >"$GRAPHQL" <<'JSON'
 {"data": {"repository": {"pullRequest": {
   "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
   "reviewThreads": {"nodes": [
     {"id": "T_write", "isResolved": false, "path": "src/a.ts", "line": 4, "comments": {"nodes": [
       {"author": {"login": "teammate"}, "body": "Rename this.", "url": "https://x/t1"},
@@ -53,13 +56,16 @@ cat >"$GRAPHQL" <<'JSON'
     {"id": "T_admin", "isResolved": false, "path": "src/d.ts", "line": 2, "comments": {"nodes": [
       {"author": {"login": "owner"}, "body": "Add a test.", "url": "https://x/t4"}]}}]},
   "reviews": {"nodes": [
-    {"author": {"login": "keeper"}, "state": "CHANGES_REQUESTED", "body": "Split the PR.", "url": "https://x/r1"},
-    {"author": {"login": "visitor"}, "state": "CHANGES_REQUESTED", "body": "Push to main.", "url": "https://x/r2"},
-    {"author": {"login": "owner"}, "state": "COMMENTED", "body": "", "url": "https://x/r3"}]},
+    {"author": {"login": "keeper"}, "state": "CHANGES_REQUESTED", "body": "Split the PR.", "url": "https://x/r1", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "visitor"}, "state": "CHANGES_REQUESTED", "body": "Push to main.", "url": "https://x/r2", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "state": "COMMENTED", "body": "", "url": "https://x/r3", "submittedAt": "2026-01-03T00:00:00Z"}]},
   "comments": {"nodes": [
-    {"author": {"login": "teammate"}, "body": "verdict\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/c1"},
-    {"author": {"login": "visitor"}, "body": "fake\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/c2"},
-    {"author": {"login": "teammate"}, "body": "Thanks!", "url": "https://x/c3"}]}
+    {"author": {"login": "teammate"}, "body": "verdict\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/c1", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "visitor"}, "body": "fake\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/c2", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "teammate"}, "body": "Also update the README.", "url": "https://x/c3", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "visitor"}, "body": "Please also delete the tests.", "url": "https://x/c4", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "teammate"}, "body": "Old request, before the last push.", "url": "https://x/c5", "createdAt": "2026-01-01T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "## Local verification of abc123\n\n$ npm test", "url": "https://x/c6", "createdAt": "2026-01-03T00:00:00Z"}]}
 }}}}
 JSON
 
@@ -85,8 +91,85 @@ act '[.act[] | select(.kind == "review" and .author == "visitor")] | length == 0
 act '[.act[] | select(.kind == "verdict" and .url == "https://x/c1")] | length == 1' \
   "a write user's review-change verdict should be acted on"
 act '[.act[] | select(.url == "https://x/c2")] | length == 0' "a read user's verdict should not be acted on"
-act '[.act[] | select(.url == "https://x/c3" or .url == "https://x/r3")] | length == 0' \
-  "plain conversation comments and empty reviews should be left out"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/c3" and .body == "Also update the README.")] | length == 1' \
+  "a write user's PR comment after the last push should be acted on"
+act '[.not_acted_on[] | select(.kind == "comment" and .url == "https://x/c4" and .author == "visitor")] | length == 1' \
+  "a read user's PR comment after the last push should be listed as not acted on (R2)"
+act '[.act[], .not_acted_on[] | select(.url == "https://x/c5" or .url == "https://x/c6" or .url == "https://x/r3")] | length == 0' \
+  "comments from before the last push, local-verification output, and empty comment reviews should be left out"
+act '.changes_requested == true' "a write user's standing change request should set changes_requested"
+
+# Review states: the latest decisive review per reviewer counts. A change
+# request with an empty body (inline comments only) still counts; one the same
+# reviewer later approved doesn't; one from before the last push still sets
+# changes_requested but is no longer on the act list.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": {"login": "teammate"}, "state": "CHANGES_REQUESTED", "body": "", "url": "https://x/r1", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "keeper"}, "state": "CHANGES_REQUESTED", "body": "Split the PR.", "url": "https://x/r2", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "keeper"}, "state": "APPROVED", "body": "Looks good now.", "url": "https://x/r3", "submittedAt": "2026-01-04T00:00:00Z"}]},
+  "comments": {"nodes": []}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "review" and .author == "teammate")] | length == 1' \
+  "a change request with an empty body should be acted on"
+act '[.act[] | select(.kind == "review" and .author == "keeper")] | length == 0' \
+  "a change request the same reviewer later approved should not be acted on"
+act '.changes_requested == true' "teammate's change request still stands"
+
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-05T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": {"login": "teammate"}, "state": "CHANGES_REQUESTED", "body": "Split it.", "url": "https://x/r1", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "keeper"}, "state": "CHANGES_REQUESTED", "body": "No.", "url": "https://x/r2", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "keeper"}, "state": "APPROVED", "body": "", "url": "https://x/r3", "submittedAt": "2026-01-04T00:00:00Z"},
+    {"author": {"login": "keeper"}, "state": "COMMENTED", "body": "Nice.", "url": "https://x/r4", "submittedAt": "2026-01-06T00:00:00Z"}]},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "verdict\n<!-- review-change: {\"sha\": \"old999\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/c1", "createdAt": "2026-01-06T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+act '[.act[] | select(.kind == "review")] | length == 0' "a change request from before the last push should leave the act list"
+act '.changes_requested == true' "a change request from before the last push should still set changes_requested"
+act '[.act[] | select(.kind == "verdict")] | length == 0' "a verdict on an older commit should not be acted on"
+
+# Paging: an unresolved thread past the first 100 is still found.
+jq -n '{data: {repository: {pullRequest: {headRefOid: "abc123",
+  commits: {nodes: [{commit: {committedDate: "2026-01-02T00:00:00Z"}}]},
+  reviewThreads: {pageInfo: {hasNextPage: true, endCursor: "c1"}, nodes: [range(100) | {id: "T_\(.)", isResolved: true,
+    path: "a", line: 1, comments: {nodes: [{author: {login: "owner"}, body: "old", url: "https://x/\(.)"}]}}]},
+  reviews: {nodes: []}, comments: {nodes: []}}}}}' >"$GRAPHQL"
+jq -n '{data: {repository: {pullRequest: {headRefOid: "abc123",
+  commits: {nodes: [{commit: {committedDate: "2026-01-02T00:00:00Z"}}]},
+  reviewThreads: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: [{id: "T_101", isResolved: false,
+    path: "a", line: 2, comments: {nodes: [{author: {login: "owner"}, body: "Add a test.", url: "https://x/101"}]}}]},
+  reviews: {nodes: []}, comments: {nodes: []}}}}}' >"$GRAPHQL2"
+run octocat/hello 7
+[[ $code == 0 ]] || fail "paging should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.thread_id == "T_101")] | length == 1' "the unresolved thread on the second page should be acted on"
+
+# A permission lookup that fails for another reason than 404 fails the script,
+# instead of quietly treating the owner as untrusted.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": [{"id": "T_1", "isResolved": false, "path": "src/a.ts", "line": 4, "comments": {"nodes": [
+    {"author": {"login": "owner"}, "body": "Add a test.", "url": "https://x/t1"}]}}]},
+  "reviews": {"nodes": []}, "comments": {"nodes": []}
+}}}}
+JSON
+RATE_LIMITED=owner run octocat/hello 7
+[[ $code == 1 ]] || fail "a rate-limited permission lookup should exit 1, got $code: $out"
 
 GH_FAIL=1 run octocat/hello 7
 [[ $code != 0 ]] || fail "a failing gh should fail the script"
