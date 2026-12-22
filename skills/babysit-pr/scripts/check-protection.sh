@@ -139,7 +139,7 @@ else
   jq -e '.errors | type == "array"' >/dev/null <<<"$errors" || refuse_unread "the CODEOWNERS errors on $branch"
   while IFS= read -r message; do
     missing+=("CODEOWNERS without errors: GitHub reports \"$message\"")
-  done < <(jq -r '.errors[] | .message' <<<"$errors")
+  done < <(jq -r '.errors[] | .message | split("\n")[0]' <<<"$errors")
 fi
 
 # git push uses git's own credentials, not gh's, so it must go out as the
