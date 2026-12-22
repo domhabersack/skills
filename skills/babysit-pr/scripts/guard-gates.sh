@@ -26,37 +26,333 @@ block() {
   exit 2
 }
 
-default_branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
-default_branch="${default_branch#origin/}"
-default_branch="${default_branch:-main}"
-current_branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+# The default branch: origin/HEAD, else what the remote says, else main.
+default_branch_cache=""
+default_branch() {
+  if [[ -z "$default_branch_cache" ]]; then
+    default_branch_cache="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+    default_branch_cache="${default_branch_cache#origin/}"
+    [[ -n "$default_branch_cache" ]] ||
+      default_branch_cache="$(GIT_TERMINAL_PROMPT=0 git ls-remote --symref origin HEAD 2>/dev/null |
+        awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }' || true)"
+    default_branch_cache="${default_branch_cache:-main}"
+  fi
+  echo "$default_branch_cache"
+}
 
-check_gh() {
-  local args=" $* "
-  case "$1 ${2:-}" in
-    "pr merge") block "gh pr merge" ;;
-    "pr review")
-      [[ "$args" == *" --approve "* || "$args" == *" -a "* ]] && block "an approving review"
+# The branch a push without a refspec pushes: the one an earlier
+# `git checkout`/`git switch` in the same command moved to, else HEAD.
+switched_branch=""
+git_options=()
+current_branch() {
+  if [[ -n "$switched_branch" ]]; then
+    echo "$switched_branch"
+  else
+    git ${git_options[@]+"${git_options[@]}"} rev-parse --abbrev-ref HEAD 2>/dev/null || true
+  fi
+}
+
+# Splits a shell command into simple commands, one per line, with words
+# separated by \037 and quotes removed. Splits on ; & | ( ) and newlines
+# outside quotes, joins backslash-continued lines, drops redirection targets
+# and here-document bodies, and adds the commands inside $(...) and `...`.
+tokenize() {
+  COMMAND="$1" awk '
+    function flush_word() {
+      if (in_word) {
+        if (drop_next) drop_next = 0
+        else { segment = segment (count ? "\037" : "") word; count++ }
+      }
+      word = ""; in_word = 0
+    }
+    function flush_segment() {
+      flush_word()
+      if (count) print segment
+      segment = ""; count = 0
+    }
+    function closing(s, i,    depth, c) {
+      depth = 1
+      for (; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\047") { i += index(substr(s, i + 1), "\047"); continue }
+        if (c == "(") depth++
+        if (c == ")" && --depth == 0) return i
+      }
+      return length(s) + 1
+    }
+    function substitution(s, i,    j) {
+      if (substr(s, i, 1) == "`") {
+        j = index(substr(s, i + 1), "`"); if (!j) j = length(s) - i + 1
+        pending[++pending_count] = substr(s, i + 1, j - 1)
+        return i + j + 1
+      }
+      j = closing(s, i + 2)
+      pending[++pending_count] = substr(s, i + 2, j - i - 2)
+      return j + 1
+    }
+    function tokenize(s,    n, i, c, d, quote, heredoc, line) {
+      n = length(s); i = 1; quote = ""; heredoc = ""
+      while (i <= n) {
+        c = substr(s, i, 1); d = substr(s, i + 1, 1)
+        if (quote == "\047") {
+          if (c == "\047") quote = ""; else word = word (c == "\n" ? " " : c)
+          i++; continue
+        }
+        if (quote == "\"") {
+          if (c == "\"") { quote = ""; i++; continue }
+          if (c == "\\" && d == "\n") { i += 2; continue }
+          if (c == "\\" && index("\"\\$`", d)) { word = word d; i += 2; continue }
+          if ((c == "$" && d == "(") || c == "`") { i = substitution(s, i); continue }
+          word = word (c == "\n" ? " " : c); i++; continue
+        }
+        if (c == "\\") {
+          if (d != "\n") { word = word d; in_word = 1 }
+          i += 2; continue
+        }
+        if (c == "\047" || c == "\"") { quote = c; in_word = 1; i++; continue }
+        if (c == " " || c == "\t") { flush_word(); i++; continue }
+        if (c == "#" && !in_word) { while (i <= n && substr(s, i, 1) != "\n") i++; continue }
+        if ((c == "$" && d == "(") || c == "`") { flush_word(); i = substitution(s, i); continue }
+        if (c == "\n") {
+          flush_segment(); i++
+          if (heredoc != "") {
+            while (i <= n) {
+              line = substr(s, i); sub(/\n.*/, "", line)
+              i += length(line) + 1
+              sub(/^\t+/, "", line)
+              if (line == heredoc) break
+            }
+            heredoc = ""
+          }
+          continue
+        }
+        if (index(";&|()", c)) { flush_segment(); i++; continue }
+        if (c == "<" || c == ">") {
+          flush_word()
+          if (substr(s, i, 3) == "<<<") { i += 3; drop_next = 1; continue }
+          if (substr(s, i, 2) == "<<") {
+            i += 2; if (substr(s, i, 1) == "-") i++
+            while (substr(s, i, 1) == " ") i++
+            heredoc = ""
+            while (i <= n && substr(s, i, 1) !~ /[ \t\n;&|]/) {
+              if (substr(s, i, 1) !~ /["\047\\]/) heredoc = heredoc substr(s, i, 1)
+              i++
+            }
+            continue
+          }
+          while (i <= n && index("<>", substr(s, i, 1))) i++
+          if (substr(s, i, 1) == "&") {
+            i++
+            if (substr(s, i, 1) ~ /[0-9-]/) { while (substr(s, i, 1) ~ /[0-9-]/) i++; continue }
+          }
+          drop_next = 1; continue
+        }
+        word = word c; in_word = 1; i++
+      }
+      flush_segment()
+    }
+    BEGIN {
+      tokenize(ENVIRON["COMMAND"])
+      for (k = 1; k <= pending_count; k++) tokenize(pending[k])
+    }'
+}
+
+check_command() {
+  local segment words
+  while IFS= read -r segment; do
+    IFS=$'\037' read -ra words <<<"$segment" || true
+    [[ ${#words[@]} -gt 0 ]] && check_words "${words[@]}"
+  done < <(tokenize "$1")
+  return 0
+}
+
+# Skips what can come before a command (assignments, keywords, wrappers such
+# as env, time, or xargs), then checks the command itself.
+check_words() {
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then shift; continue; fi
+    case "$1" in
+      '!' | '{' | '}' | then | do | else | elif | if | while | until | time | command | builtin | exec | nohup | nice | sudo)
+        shift
+        while [[ "${1:-}" == -* ]]; do shift; done
+        ;;
+      env)
+        shift
+        while [[ "${1:-}" == -* ]]; do
+          case "$1" in -u | --unset | -C | --chdir) shift 2 || shift ;; *) shift ;; esac
+        done
+        ;;
+      xargs)
+        shift
+        while [[ "${1:-}" == -* ]]; do
+          case "$1" in -I | -n | -P | -L | -d | -E | -s | -a) shift 2 || shift ;; *) shift ;; esac
+        done
+        ;;
+      *) break ;;
+    esac
+  done
+  [[ $# -gt 0 ]] || return 0
+
+  local name="${1##*/}" arg
+  shift
+  case "$name" in
+    gh) check_gh "$@" ;;
+    git) check_git "$@" ;;
+    eval) check_command "$*" ;;
+    bash | sh | zsh | dash | ksh)
+      while [[ $# -gt 0 ]]; do
+        arg="$1"
+        shift
+        if [[ "$arg" =~ ^-[a-zA-Z]*c[a-zA-Z]*$ ]]; then
+          check_command "${1:-}"
+          break
+        fi
+      done
       ;;
   esac
-  if [[ "$1" == api ]]; then
-    [[ "$args" =~ pulls/[0-9]+/merge ]] && block "a merge through the API"
-    [[ "$args" =~ event=[\"\']?APPROVE ]] && block "an approving review through the API"
+  return 0
+}
+
+check_gh() {
+  local args=("$@") positional=() i arg flags
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    case "${args[i]}" in
+      -R | --repo | --hostname) i=$((i + 1)) ;;
+      -*) ;;
+      *) positional+=("${args[i]}") ;;
+    esac
+  done
+  case "${positional[0]:-} ${positional[1]:-}" in
+    "pr merge") block "gh pr merge" ;;
+    "pr review")
+      for arg in "${args[@]}"; do
+        case "$arg" in
+          --approve | -a) block "an approving review" ;;
+          --approve=*) [[ "${arg#*=}" == false ]] || block "an approving review" ;;
+          --*) ;;
+          -*)
+            # Bundled short flags such as -ab: -a counts until a flag that
+            # takes the rest as its value (-b, -F).
+            flags="${arg#-}"
+            [[ "$arg" =~ ^-[a-zA-Z]+$ && "${flags%%[bF]*}" == *a* ]] && block "an approving review"
+            ;;
+        esac
+      done
+      ;;
+  esac
+  [[ "${positional[0]:-}" == api ]] && check_api "${args[@]}"
+  return 0
+}
+
+# gh api: merges through REST or GraphQL, approving reviews, and updates to
+# the default branch's ref. The body is the fields plus any --input file, or
+# the whole command when --input reads stdin.
+check_api() {
+  local args=("$@") i arg endpoint="" seen_api=0 method="" writes=0 input="" body
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    arg="${args[i]}"
+    case "$arg" in
+      -X | --method) method="${args[i + 1]:-}"; i=$((i + 1)) ;;
+      -X*) method="${arg#-X}" ;;
+      --method=*) method="${arg#*=}" ;;
+      -f | -F | --field | --raw-field) writes=1; i=$((i + 1)) ;;
+      --input) input="${args[i + 1]:-}"; writes=1; i=$((i + 1)) ;;
+      -H | --header | -q | --jq | -t | --template | --hostname | --cache | -p | --preview | -R | --repo) i=$((i + 1)) ;;
+      -*) ;;
+      *)
+        if [[ $seen_api == 0 && "$arg" == api ]]; then
+          seen_api=1
+        elif [[ -z "$endpoint" ]]; then
+          endpoint="$arg"
+        fi
+        ;;
+    esac
+  done
+  body="${args[*]}"
+  if [[ "$input" == - ]]; then
+    body+=" $command"
+  elif [[ -n "$input" && -r "$input" ]]; then
+    body+=" $(cat "$input")"
+  fi
+  method="$(tr '[:lower:]' '[:upper:]' <<<"$method")"
+  endpoint="${endpoint#/}"
+
+  if [[ "$endpoint" == graphql ]]; then
+    [[ "$body" =~ (mergePullRequest|enablePullRequestAutoMerge|mergeBranch)[[:space:]]*\( ]] &&
+      block "a merge through the GraphQL API"
+    [[ "$body" =~ (addPullRequestReview|submitPullRequestReview)[[:space:]]*\( && "$body" == *APPROVE* ]] &&
+      block "an approving review through the GraphQL API"
+    return 0
+  fi
+  [[ "$endpoint" =~ (^|/)pulls/[0-9]+/merge$ ]] && block "a merge through the API"
+  if [[ "$endpoint" =~ (^|/)merges$ ]] && [[ $writes == 1 || "$method" == POST ]]; then
+    block "a merge through the API"
+  fi
+  if [[ "$endpoint" =~ (^|/)pulls/[0-9]+/reviews(/[0-9]+/events)?$ ]]; then
+    for arg in "${args[@]}"; do
+      [[ "$arg" == event=APPROVE ]] && block "an approving review through the API"
+    done
+    [[ -n "$input" && "$body" == *APPROVE* ]] && block "an approving review through the API"
+  fi
+  if [[ "$endpoint" =~ (^|/)git/refs/heads/(.+)$ ]] && [[ "${BASH_REMATCH[2]}" == "$(default_branch)" ]] &&
+    [[ $writes == 1 || "$method" =~ ^(POST|PATCH|PUT|DELETE)$ ]]; then
+    block "a change to the default branch through the API"
   fi
   return 0
 }
 
+check_git() {
+  git_options=()
+  while [[ $# -gt 0 && "$1" == -* ]]; do
+    case "$1" in
+      -C | -c | --git-dir | --work-tree | --namespace | --config-env | --super-prefix | --exec-path)
+        git_options+=("$1" "${2:-}")
+        shift 2 || shift
+        ;;
+      *) git_options+=("$1"); shift ;;
+    esac
+  done
+  case "${1:-}" in
+    push) shift; check_push "$@" ;;
+    checkout | switch) shift; note_switch "$@" ;;
+  esac
+  return 0
+}
+
+# Remembers the branch `git checkout`/`git switch` moves to, for a later push
+# in the same command. `git checkout -- <file>` moves nowhere.
+note_switch() {
+  local arg
+  for arg in "$@"; do [[ "$arg" == -- ]] && return 0; done
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -b | -B | -c | -C | --orphan) switched_branch="${2:-}"; return 0 ;;
+      -) switched_branch=""; return 0 ;;
+      -*) shift ;;
+      *) switched_branch="$1"; return 0 ;;
+    esac
+  done
+  return 0
+}
+
 check_push() {
-  local force=0 arg remote="" refspecs=()
-  for arg in "$@"; do
+  local force=0 arg remote="" refspecs=() branch default
+  while [[ $# -gt 0 ]]; do
+    arg="$1"
+    shift
     case "$arg" in
-      -f | --force | --force-with-lease* | --force-if-includes) force=1 ;;
-      --mirror | --all) block "git push $arg, which includes the default branch" ;;
-      -*) ;;
+      --) ;;
+      --force | --force-with-lease | --force-with-lease=* | --force-if-includes) force=1 ;;
+      --mirror | --all | --branches) block "git push $arg, which includes the default branch" ;;
+      -o | --push-option | --repo | --receive-pack | --exec) shift || true ;;
+      --*) ;;
+      -*) [[ "$arg" == *f* ]] && force=1 ;;
       *) if [[ -z "$remote" ]]; then remote="$arg"; else refspecs+=("$arg"); fi ;;
     esac
   done
-  [[ ${#refspecs[@]} == 0 ]] && refspecs=("$current_branch")
+  branch="$(current_branch)"
+  default="$(default_branch)"
+  [[ ${#refspecs[@]} == 0 ]] && refspecs=("$branch")
 
   local refspec ref_force destination
   for refspec in "${refspecs[@]}"; do
@@ -66,30 +362,13 @@ check_push() {
       refspec="${refspec#+}"
     fi
     destination="${refspec##*:}"
-    [[ "$destination" == HEAD ]] && destination="$current_branch"
+    [[ "$destination" == HEAD || "$destination" == @ ]] && destination="$branch"
     destination="${destination#refs/heads/}"
-    [[ "$destination" == "$default_branch" ]] && block "a push to the default branch ($default_branch)"
+    [[ "$destination" == "$default" ]] && block "a push to the default branch ($default)"
     [[ $ref_force == 1 && "$destination" != agent/* ]] && block "a force-push to $destination"
   done
   return 0
 }
 
-check_git() {
-  # Skip global options such as -C <dir> and -c <key=value>.
-  while [[ $# -gt 0 && "$1" == -* ]]; do
-    case "$1" in -C | -c) shift 2 ;; *) shift ;; esac
-  done
-  [[ "${1:-}" == push ]] && { shift; check_push "$@"; }
-  return 0
-}
-
-# Check every simple command in a compound one (&&, ||, ;, |, newlines).
-while IFS= read -r segment; do
-  read -ra words <<<"$segment" || true
-  [[ ${#words[@]} -gt 0 ]] || continue
-  case "${words[0]}" in
-    gh) check_gh "${words[@]:1}" ;;
-    git) check_git "${words[@]:1}" ;;
-  esac
-done < <(sed -E 's/(\&\&|\|\||;|\|)/\n/g' <<<"$command")
+check_command "$command"
 exit 0
