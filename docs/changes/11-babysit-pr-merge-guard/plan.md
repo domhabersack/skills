@@ -156,7 +156,7 @@ Steps 1–3 were rewritten after the fifth review, when the spec moved the owner
    - Conventions:
      - The description is specific to the pipeline: labels, write-access trust, `local-verification`, never merges (spec Decisions, "Overlap with the built-in `/steward`").
      - The skill asks the owner before `verify-local.sh`, with the commands named (R6, CLAUDE.md "Before merging").
-     - After `trusted-pr.sh` and before it hands the PR to `pr-babysitter`, the skill runs `check-protection.sh <owner/repo>` and stops with its output unless it exits 0 (R10). The live check under Proof shows the stop.
+     - In step 3, when there is something to fix and before it hands the PR to `pr-babysitter`, the skill runs `check-protection.sh <owner/repo>`. If the check refuses, the skill shows the missing settings, labels the issue `agent:blocked`, and goes to its report (R10). A run with nothing to fix never starts the agent, so it skips the check and can still offer local verification. The live check under Proof shows the stop.
      - Check the skill with `/skill-creator` and apply its fixes before the PR (CLAUDE.md).
      - Use `ui-microcopy` for the messages the skill prints, such as "waiting on local verification".
    - Commit: `feat(babysit-pr): add a skill that gets a PR ready for the owner` with `Refs: #11`
