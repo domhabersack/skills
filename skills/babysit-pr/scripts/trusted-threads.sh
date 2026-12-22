@@ -99,8 +99,8 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   # Each reviewer'"'"'s latest approval supersedes their earlier reviews.
   | ([$r[0][] | select(.state == "APPROVED")] | group_by(.author.login)
       | map({key: .[0].author.login, value: (map(.submittedAt) | max)}) | from_entries) as $approved_at
-  | [$r[0][] | select(.state != "DISMISSED" and (.body // "") != "")] as $with_body
-  | [$with_body[] | select((.author.login | ok) and (.url as $u | any($answered[]; . == $u) | not)
+  | [$r[0][] | select(.state != "DISMISSED" and (.body // "") != "")
+      | select((.author.login | ok) and (.url | IN($answered[]) | not)
       and (.state == "APPROVED" or .submittedAt > ($approved_at[.author.login] // "")))] as $open_reviews
   # The latest approving, requesting, or dismissed review of each reviewer.
   | [$r[0][] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
@@ -109,7 +109,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   | [$requests[] | select((.body // "") == "" and .submittedAt > $pushed)] as $new_bare_requests
   | [$c[0][] | select(.author.login | ok)
       | select((.body | verdict_marker) or (.body | answer_marker) or (.body | startswith("## Local verification of")) | not)
-      | select(.url as $u | any($answered[]; . == $u) | not)] as $open_comments
+      | select(.url | IN($answered[]) | not)] as $open_comments
   | [$c[0][] | select(.body | verdict_marker)
       | .tally = (try (.body | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
   | {

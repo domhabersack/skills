@@ -180,31 +180,21 @@ check_words() {
         shift
         while [[ "${1:-}" == -* ]]; do shift; done
         ;;
-      exec | nice | sudo | timeout)
+      exec | nice | sudo | timeout | env | xargs)
         local wrapper="$1"
         shift
         while [[ "${1:-}" == -* ]]; do
           case "$wrapper $1" in
             "exec -a" | "nice -n" | "timeout -s" | "timeout -k" | "timeout --signal" | "timeout --kill-after" | \
-              "sudo -u" | "sudo -g" | "sudo -U" | "sudo -C" | "sudo -h" | "sudo -p" | "sudo -r" | "sudo -t" | "sudo -D")
+              "sudo -u" | "sudo -g" | "sudo -U" | "sudo -C" | "sudo -h" | "sudo -p" | "sudo -r" | "sudo -t" | "sudo -D" | \
+              "env -u" | "env --unset" | "env -C" | "env --chdir" | \
+              "xargs -I" | "xargs -n" | "xargs -P" | "xargs -L" | "xargs -d" | "xargs -E" | "xargs -s" | "xargs -a")
               shift 2 || shift ;;
             *) shift ;;
           esac
         done
         # timeout's first operand is the duration.
         [[ "$wrapper" == timeout ]] && { shift || true; }
-        ;;
-      env)
-        shift
-        while [[ "${1:-}" == -* ]]; do
-          case "$1" in -u | --unset | -C | --chdir) shift 2 || shift ;; *) shift ;; esac
-        done
-        ;;
-      xargs)
-        shift
-        while [[ "${1:-}" == -* ]]; do
-          case "$1" in -I | -n | -P | -L | -d | -E | -s | -a) shift 2 || shift ;; *) shift ;; esac
-        done
         ;;
       *) break ;;
     esac
