@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Decides whether the pr-babysitter agent may work on a repository: only when
-# GitHub's rulesets hold the owner's gate for the gh account in use, which is
-# the account the agent pushes and comments as. /babysit-pr runs it before it
-# hands a PR to the agent. It only reads the API and changes nothing.
+# Decides whether the pr-babysitter agent may work on a PR: only when GitHub's
+# rulesets on the PR's base branch hold the owner's gate for the gh account in
+# use. /babysit-pr runs it before it hands a PR to the agent. It only reads
+# the API and changes nothing.
 #
-# Usage: check-protection.sh <owner/repo>
+# Usage: check-protection.sh <owner/repo> <base branch>
 # Exit codes: 0 protected, 1 refused (each missing setting on stdout),
 # 2 usage error.
 set -euo pipefail
@@ -14,8 +14,9 @@ usage() {
   exit 2
 }
 
-[[ $# == 1 ]] || usage
+[[ $# == 2 ]] || usage
 repo="$1"
+branch="$2"
 
 # fd 3 is the script's stdout, so a refusal from inside $(...) still reaches it.
 exec 3>&1
@@ -42,11 +43,11 @@ login="$(api "the signed-in account" user | jq -r '.login // empty')"
 login_lower="$(tr '[:upper:]' '[:lower:]' <<<"$login")"
 
 repository="$(api "the repository settings" "repos/$repo")"
-branch="$(jq -r '.default_branch // empty' <<<"$repository")"
-[[ -n "$branch" ]] || refuse_unread "the default branch"
 auto_merge="$(jq -r '.allow_auto_merge' <<<"$repository")"
+admin="$(jq -r '.permissions.admin | if type == "boolean" then . else "" end' <<<"$repository")"
+[[ -n "$admin" ]] || refuse_unread "@$login's permissions on the repository"
 
-rules="$(api "the default branch's rules" "repos/$repo/rules/branches/$branch?per_page=100" array)"
+rules="$(api "the rules on $branch" "repos/$repo/rules/branches/$branch?per_page=100" array)"
 
 missing=()
 
@@ -59,6 +60,9 @@ else
   jq -e 'any(.[]; .type == "pull_request" and .parameters.require_code_owner_review == true)' \
     >/dev/null <<<"$rules" ||
     missing+=("a required review from a code owner before merging into $branch")
+  jq -e 'any(.[]; .type == "pull_request" and (.parameters.require_last_push_approval == true or .parameters.dismiss_stale_reviews_on_push == true))' \
+    >/dev/null <<<"$rules" ||
+    missing+=("an approval of the most recent push before merging into $branch (\"Require approval of the most recent reviewable push\" or \"Dismiss stale pull request approvals when new commits are pushed\"), so an approval doesn't carry over to commits the agent pushes after it")
 fi
 jq -e 'any(.[]; .type == "non_fast_forward")' >/dev/null <<<"$rules" ||
   missing+=("a rule on $branch to block force pushes")
@@ -67,7 +71,7 @@ jq -e 'any(.[]; .type == "deletion")' >/dev/null <<<"$rules" ||
 
 # Every ruleset that supplies one of those rules must bind the account.
 for id in $(jq -r '[.[] | select(.type == "pull_request" or .type == "non_fast_forward" or .type == "deletion") | .ruleset_id] | unique | .[]' <<<"$rules"); do
-  [[ "$id" =~ ^[0-9]+$ ]] || refuse_unread "the default branch's rules"
+  [[ "$id" =~ ^[0-9]+$ ]] || refuse_unread "the rules on $branch"
   bypass="$(api "ruleset $id" "repos/$repo/rulesets/$id" | jq -r '.current_user_can_bypass // empty')"
   case "$bypass" in
     never) ;;
@@ -76,28 +80,65 @@ for id in $(jq -r '[.[] | select(.type == "pull_request" or .type == "non_fast_f
   esac
 done
 
+[[ "$admin" == false ]] ||
+  missing+=("@$login without admin rights on the repository: an admin can change or turn off the ruleset, so give the account write access instead")
+
 # GitHub reads the first CODEOWNERS it finds, in this order; within it, the
 # last matching rule wins. Only a 404 means a location has no file: after any
 # other failure, the file GitHub uses is unknown.
+found=""
 codeowners=""
 for path in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
   if response="$(gh api "repos/$repo/contents/$path?ref=$branch" 2>"$err")"; then
     codeowners="$(jq -r '.content | gsub("\n"; "") | @base64d' <<<"$response")" || refuse_unread "$path"
     codeowners="${codeowners//$'\r'/}"
+    found="$path"
     break
   fi
   grep -q 'HTTP 404' "$err" || refuse_unread "$path"
 done
-if [[ -z "$codeowners" ]]; then
+
+# The check doesn't work out which rule wins for each file. It refuses any
+# rule whose owners could let the agent's approval count as a code owner's, or
+# that leaves files without one.
+if [[ -z "$found" ]]; then
   missing+=("a CODEOWNERS file on $branch, in .github/, the root or docs/, naming the owner for *")
 else
-  star="$(awk '{ sub(/#.*/, "") } $1 == "*" { line = $0; found = 1 } END { if (found) print line }' <<<"$codeowners")"
-  owners="$(awk '{ for (i = 2; i <= NF; i++) print $i }' <<<"$star")"
-  if [[ -z "$owners" ]]; then
-    missing+=("an owner for * in CODEOWNERS, whose approval the ruleset can require")
-  elif tr '[:upper:]' '[:lower:]' <<<"$owners" | grep -qx "@$login_lower"; then
-    missing+=("a CODEOWNERS rule for * without the agent: it names @$login, whose own approval mustn't count")
-  fi
+  catch_all=""
+  while read -r pattern owner_list; do
+    is_catch_all=""
+    case "$pattern" in '*' | '**' | '/**') catch_all=1 is_catch_all=1 ;; esac
+    if [[ -z "$owner_list" && -n "$is_catch_all" ]]; then
+      missing+=("an owner for * in CODEOWNERS: the rule for $pattern names no one, so no file needs a code owner's review")
+      continue
+    elif [[ -z "$owner_list" ]]; then
+      missing+=("an owner for $pattern in CODEOWNERS: the rule names no one, so its files need no code owner's review")
+      continue
+    fi
+    read -ra owners <<<"$owner_list"
+    for owner in "${owners[@]}"; do
+      owner_lower="$(tr '[:upper:]' '[:lower:]' <<<"$owner")"
+      if [[ "$owner_lower" == "@$login_lower" ]]; then
+        missing+=("a CODEOWNERS rule for $pattern without the agent: it names @$login, whose own approval mustn't count")
+      elif [[ "$owner" == @*/* ]]; then
+        org="${owner#@}"
+        if gh api "orgs/${org%%/*}/teams/${org#*/}/memberships/$login" >/dev/null 2>"$err"; then
+          missing+=("a CODEOWNERS rule for $pattern without $owner: @$login is a member of $owner, so its approval would count as a code owner's")
+        elif ! grep -q 'HTTP 404' "$err"; then
+          refuse_unread "whether @$login is a member of $owner"
+        fi
+      elif [[ "$owner" != @* ]]; then
+        missing+=("a CODEOWNERS rule for $pattern without the email address $owner: the check can't tell whose account it is")
+      fi
+    done
+  done < <(awk '{ sub(/#.*/, "") } NF { print }' <<<"$codeowners")
+  [[ -n "$catch_all" ]] ||
+    missing+=("an owner for * in CODEOWNERS (a rule for *, ** or /**), so every file has a code owner")
+  errors="$(api "the CODEOWNERS errors on $branch" "repos/$repo/codeowners/errors?ref=$branch")"
+  jq -e '.errors | type == "array"' >/dev/null <<<"$errors" || refuse_unread "the CODEOWNERS errors on $branch"
+  while IFS= read -r message; do
+    missing+=("CODEOWNERS without errors: GitHub reports \"$message\"")
+  done < <(jq -r '.errors[] | .message' <<<"$errors")
 fi
 
 case "$auto_merge" in
