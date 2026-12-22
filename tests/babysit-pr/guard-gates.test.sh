@@ -246,3 +246,57 @@ mkdir "$dir/no-jq"
 code=0
 out="$(PATH="$dir/no-jq" /bin/bash "$script" <<<'{}' 2>&1)" || code=$?
 [[ $code == 1 && "$out" == *"jq is missing"* ]] || fail "without jq it should exit 1 and say why, got $code: $out"
+
+# gh's flag parser takes any flag's value after =, including short flags
+# (-f=key=value, -a=true), and a request with --input defaults to POST.
+cd "$dir/repo"
+git switch -q agent/11-x
+printf '%s' '{"event": "APPROVE"}' >"$dir/approve.json"
+printf '%s' '{"query": "mutation { mergePullRequest(input: {pullRequestId: \"PR_x\"}) { clientMutationId } }"}' >"$dir/merge.json"
+attached_values=(
+  "gh api repos/o/r/pulls/5/reviews -f=event=APPROVE"
+  "gh api -X=PUT repos/o/r/pulls/5/merge"
+  "gh api repos/o/r/pulls/5/reviews --input=- <<<'{\"event\": \"APPROVE\"}'"
+  "gh api repos/o/r/pulls/5/reviews --input=$dir/approve.json"
+  "gh api repos/o/r/merges --input=- <<<'{\"base\": \"main\", \"head\": \"agent/11-x\"}'"
+  "gh api graphql --input=$dir/merge.json"
+  "gh pr review 5 -a=true"
+)
+for command in "${attached_values[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+hook skills:pr-babysitter "gh pr review 5 -a=false -c -b ok"
+[[ $code == 0 ]] || fail "gh pr review -a=false should be allowed, got exit $code"
+
+# -F key=@file sends the file's contents as the value.
+printf APPROVE >"$dir/event.txt"
+for command in "gh api repos/o/r/pulls/5/reviews -F event=@$dir/event.txt" \
+  "gh api repos/o/r/pulls/5/reviews/9/events -Fevent=@$dir/event.txt"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# Wrapper options that take a value: the value isn't the command. env -S
+# splits its string into the command; macOS env -P takes a search path; BSD
+# xargs -J takes a replacement string; long options take the next word.
+wrapper_values=(
+  "env -S 'gh pr merge 5'"
+  "env --split-string='gh pr merge 5'"
+  "env -P /opt/homebrew/bin gh pr merge 5"
+  "xargs -J % gh pr merge % <<<5"
+  "xargs --max-args 1 gh pr merge <<<5"
+  "sudo --user someone gh pr merge 5"
+  "nice --adjustment 5 gh pr merge 5"
+)
+for command in "${wrapper_values[@]}"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block for pr-babysitter, got exit $code: $command"
+done
+
+# When the guard can't check a command, it blocks it instead of letting it
+# through with a non-blocking error.
+for command in "gh api user -F x=@. ; gh pr merge 34" "gh api user --input . ; gh pr merge 34"; do
+  hook skills:pr-babysitter "$command"
+  [[ $code == 2 ]] || fail "should block when the guard can't read a file, got exit $code: $command"
+done

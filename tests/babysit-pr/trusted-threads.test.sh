@@ -217,3 +217,46 @@ GH_FAIL=1 run octocat/hello 7
 
 run octocat/hello
 [[ $code == 2 ]] || fail "a missing PR number should be a usage error, got $code"
+
+# GitHub returns a null author for a deleted account. An approval from one
+# is skipped, and the owner's request is still listed.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": null, "state": "APPROVED", "body": "", "url": "https://x/ghost", "submittedAt": "2026-01-01T00:00:00Z"},
+    {"author": {"login": "owner"}, "state": "CHANGES_REQUESTED", "body": "Split the PR.", "url": "https://x/ro", "submittedAt": "2026-01-03T00:00:00Z"}]},
+  "comments": {"nodes": []}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "an approval from a deleted account should not fail the script, got $code: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "review" and .url == "https://x/ro")] | length == 1' \
+  "the owner's change request should still be acted on"
+act '.changes_requested == true' "the owner's change request should still count"
+
+# R2: a read user's review or comment stays listed as not acted on after the
+# agent pushes, until a write user answers it.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-05T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": {"login": "visitor"}, "state": "CHANGES_REQUESTED", "body": "Use a map here.", "url": "https://x/old-rv", "submittedAt": "2026-01-01T00:00:00Z"}]},
+  "comments": {"nodes": [
+    {"author": {"login": "visitor"}, "body": "Typo in the README.", "url": "https://x/old-cv", "createdAt": "2026-01-01T00:00:00Z"},
+    {"author": {"login": "visitor"}, "body": "And the docs.", "url": "https://x/old-done", "createdAt": "2026-01-01T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Not doing this.\n\n<!-- babysit-pr: answered https://x/old-done -->", "url": "https://x/old-ans", "createdAt": "2026-01-02T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.not_acted_on[] | select(.url == "https://x/old-rv")] | length == 1' \
+  "a read user's change request from before the last push should still be listed (R2)"
+act '[.not_acted_on[] | select(.url == "https://x/old-cv")] | length == 1' \
+  "a read user's comment from before the last push should still be listed (R2)"
+act '[.act[], .not_acted_on[] | select(.url == "https://x/old-done")] | length == 0' \
+  "a read user's comment a write user answered should be left out"
