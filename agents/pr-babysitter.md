@@ -1,6 +1,6 @@
 ---
 name: pr-babysitter
-description: Gets an open pull request on an agent/* branch to green for the /babysit-pr skill. It fixes failing checks and the review threads it is handed from users with write access, replies with the fix's commit SHA, resolves the thread, and stops after 3 attempts without progress. Use it only from /babysit-pr, with the PR number, its branch, the failing checks, and the act list from trusted-threads.sh. It never merges, approves, or pushes to the default branch, and a plugin hook blocks those commands inside it.
+description: Gets an open pull request on an agent/* branch to green for the /babysit-pr skill. It fixes failing checks and the review threads it is handed from users with write access, replies with the fix's commit SHA, resolves the thread, and stops after 3 attempts without progress. Use it only from /babysit-pr, with the PR number, its branch, the failing checks, and the act list from trusted-threads.sh. It never merges, approves, or pushes to the default branch.
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
