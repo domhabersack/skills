@@ -22,7 +22,13 @@ case "$2" in
     branch="${2#repos/octocat/hello/rules/branches/}"
     file="$FIX/rules-${branch%\?per_page=100}.json"
     ;;
-  "repos/octocat/hello/codeowners/errors?ref="*) file="$FIX/codeowners-errors.json" ;;
+  "repos/octocat/hello/codeowners/errors?ref="*)
+    # Per-branch errors, falling back to main's.
+    ref="${2#*\?ref=}"
+    file="$FIX/codeowners-errors-$ref.json"
+    [[ "$ref" == main || ! -f "$file" ]] && file="$FIX/codeowners-errors.json"
+    ;;
+  repos/octocat/hello/collaborators/agent-bot/permission) file="$FIX/permission.json" ;;
   orgs/*/teams/*/memberships/agent-bot)
     team="${2#orgs/}"
     team="${team%/memberships/agent-bot}"
@@ -37,14 +43,19 @@ case "$2" in
   repos/octocat/hello/rulesets/*) file="$FIX/ruleset-${2##*/}.json" ;;
   "repos/octocat/hello/contents/"*"?ref="*)
     path="${2#repos/octocat/hello/contents/}"
-    path="${path%\?ref=*}"
-    if [[ -f "$FIX/contents/$path.502" ]]; then
+    ref="${path#*\?ref=}"
+    path="${path%%\?ref=*}"
+    # Per-branch contents in contents-<ref>, falling back to main's.
+    contents="$FIX/contents"
+    [[ "$ref" != main && -d "$FIX/contents-$ref" ]] && contents="$FIX/contents-$ref"
+    if [[ -f "$contents/$path.502" ]]; then
       echo '{"message":"Server Error","status":"502"}'
       echo 'gh: Server Error (HTTP 502)' >&2
       exit 1
     fi
-    if [[ -f "$FIX/contents/$path" ]]; then
-      printf '{"content": "%s"}\n' "$(base64 <"$FIX/contents/$path" | fold -w 60)"
+    if [[ -f "$contents/$path" ]]; then
+      # GitHub wraps the base64 content in lines, escaped inside the JSON.
+      jq -n --arg content "$(base64 <"$contents/$path" | fold -w 60)" '{content: $content}'
       exit 0
     fi
     file=/nonexistent
@@ -88,11 +99,12 @@ protected() {
   mkdir -p "$FIX/contents/.github"
   echo '{"login": "agent-bot"}' >"$FIX/user.json"
   echo '{"default_branch": "main", "allow_auto_merge": false, "permissions": {"admin": false, "push": true}}' >"$FIX/repo.json"
+  echo '{"permission": "write", "role_name": "write"}' >"$FIX/permission.json"
   cat >"$FIX/rules.json" <<'JSON'
 [
   {"type": "deletion", "ruleset_id": 1, "parameters": null},
   {"type": "non_fast_forward", "ruleset_id": 1, "parameters": null},
-  {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1, "require_code_owner_review": true, "require_last_push_approval": true, "dismiss_stale_reviews_on_push": false}}
+  {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1, "require_code_owner_review": true, "require_last_push_approval": true, "dismiss_stale_reviews_on_push": true}}
 ]
 JSON
   echo '{"id": 1, "current_user_can_bypass": "never"}' >"$FIX/ruleset-1.json"
@@ -136,7 +148,7 @@ cat >"$FIX/rules.json" <<'JSON'
   {"type": "deletion", "ruleset_id": 1, "parameters": null},
   {"type": "non_fast_forward", "ruleset_id": 1, "parameters": null},
   {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1, "require_code_owner_review": false, "require_last_push_approval": false, "dismiss_stale_reviews_on_push": false}},
-  {"type": "pull_request", "ruleset_id": 2, "parameters": {"required_approving_review_count": 0, "require_code_owner_review": true, "require_last_push_approval": true, "dismiss_stale_reviews_on_push": false}}
+  {"type": "pull_request", "ruleset_id": 2, "parameters": {"required_approving_review_count": 0, "require_code_owner_review": true, "require_last_push_approval": true, "dismiss_stale_reviews_on_push": true}}
 ]
 JSON
 echo '{"id": 2, "current_user_can_bypass": "never"}' >"$FIX/ruleset-2.json"
@@ -295,14 +307,16 @@ jq 'map(if .type == "pull_request" then .parameters += {"dismiss_stale_reviews_o
 run
 [[ $code == 0 ]] || fail "should pass, got $code: $out"
 
-name="an admin gh account"
-protected
-echo '{"default_branch": "main", "allow_auto_merge": false, "permissions": {"admin": true, "push": true}}' >"$FIX/repo.json"
-expect_missing "admin"
+for role in admin maintain security-manager; do
+  name="a $role role for the gh account"
+  protected
+  echo "{\"permission\": \"write\", \"role_name\": \"$role\"}" >"$FIX/permission.json"
+  expect_missing "role is $role"
+done
 
-name="permissions missing from the repository response"
+name="a permission response without role_name"
 protected
-echo '{"default_branch": "main", "allow_auto_merge": false}' >"$FIX/repo.json"
+echo '{"permission": "write"}' >"$FIX/permission.json"
 run
 [[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
 
@@ -425,6 +439,72 @@ name="no origin"
 protected
 clone remote remove origin
 expect_missing "git push"
+
+name="stale-review dismissal off with last-push approval on"
+protected
+jq 'map(if .type == "pull_request" then .parameters += {"dismiss_stale_reviews_on_push": false, "require_last_push_approval": true} else . end)' \
+  "$FIX/rules.json" >"$FIX/r" && mv "$FIX/r" "$FIX/rules.json"
+expect_missing "Dismiss stale pull request approvals"
+
+name="a long CODEOWNERS file, wrapped in the response"
+protected
+{ printf '# A comment long enough that the base64 content wraps over several lines.\n'; printf '/docs/ @octocat\n*      @octocat\n'; } \
+  >"$FIX/contents/.github/CODEOWNERS"
+run
+[[ $code == 0 ]] || fail "should pass, got $code: $out"
+
+name="CODEOWNERS and its errors read for the base branch"
+protected
+cp "$FIX/rules.json" "$FIX/rules-release.json"
+printf '* @agent-bot\n' >"$FIX/contents/.github/CODEOWNERS"
+mkdir -p "$FIX/contents-release/.github"
+printf '* @octocat\n' >"$FIX/contents-release/.github/CODEOWNERS"
+run release
+[[ $code == 0 ]] || fail "should read release's CODEOWNERS, got $code: $out"
+echo '{"errors": [{"line": 1, "message": "Unknown owner on line 1"}]}' >"$FIX/codeowners-errors-release.json"
+run release
+[[ $code == 1 && "$out" == *"Unknown owner on line 1"* ]] || fail "should read release's errors, got $code: $out"
+
+for base in 'main#x' 'x&ref=main'; do
+  name="a base branch named $base"
+  protected
+  encoded="$(jq -rn --arg b "$base" '$b | @uri')"
+  echo '[]' >"$FIX/rules-$encoded.json"
+  run "$base"
+  [[ $code == 1 && "$out" == *"pull request"* ]] || fail "should refuse for $base's own rules, got $code: $out"
+  cp "$FIX/rules.json" "$FIX/rules-$encoded.json"
+  mkdir -p "$FIX/contents-$encoded/.github"
+  printf '* @octocat\n' >"$FIX/contents-$encoded/.github/CODEOWNERS"
+  printf '* @agent-bot\n' >"$FIX/contents/.github/CODEOWNERS"
+  run "$base"
+  [[ $code == 0 ]] || fail "should read $base's rules and CODEOWNERS, got $code: $out"
+done
+
+for errors in '["x"]' '[{}]' '[{"message": 5}, {"message": "a real error"}]'; do
+  name="CODEOWNERS errors $errors"
+  protected
+  echo "{\"errors\": $errors}" >"$FIX/codeowners-errors.json"
+  run
+  [[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+done
+
+name="allow_auto_merge as a string"
+protected
+echo '{"default_branch": "main", "allow_auto_merge": "false"}' >"$FIX/repo.json"
+run
+[[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+name="an approval count as a string"
+protected
+jq 'map(if .type == "pull_request" then .parameters.required_approving_review_count = "1" else . end)' \
+  "$FIX/rules.json" >"$FIX/r" && mv "$FIX/r" "$FIX/rules.json"
+run
+[[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+name="a usage message that ends with the exit codes"
+code=0
+out="$("$script" 2>&1)" || code=$?
+[[ $code == 2 && "$out" == *"2 usage error."* ]] || fail "should print the whole usage, got $code: $out"
 
 name="usage"
 for args in "" "octocat/hello"; do
