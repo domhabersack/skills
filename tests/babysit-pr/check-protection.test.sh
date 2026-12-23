@@ -15,7 +15,8 @@ cat >"$dir/bin/gh" <<'GH'
 # JSON on stdout and the status on stderr, as the real gh does.
 if [[ "$1 $2" == "auth status" ]]; then
   cat "$FIX/auth-status.txt"
-  exit 0
+  [[ ! -f "$FIX/auth-status.fail" ]]
+  exit
 fi
 [[ "$1" == api ]] || { echo "unexpected: gh $*" >&2; exit 1; }
 case "$2" in
@@ -89,8 +90,7 @@ SSH
 chmod +x "$dir/bin/ssh"
 export PATH="$dir/bin:$PATH" FIX="$dir/fix" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
-# The clone the script runs in; protected() sets its origin and helper.
-git init -q "$dir/clone"
+# The clone the script runs in; protected() creates it afresh.
 clone() { git -C "$dir/clone" "$@"; }
 
 fail() { echo "  $name: $1" >&2; exit 1; }
@@ -115,12 +115,15 @@ JSON
   echo '{"id": 1, "current_user_can_bypass": "never"}' >"$FIX/ruleset-1.json"
   echo '{"errors": []}' >"$FIX/codeowners-errors.json"
   printf '# Owners\n*.md @docs-team\n*       @octocat\n' >"$FIX/contents/.github/CODEOWNERS"
-  clone remote remove origin 2>/dev/null || true
+  rm -rf "$dir/clone"
+  git init -q "$dir/clone"
   clone remote add origin https://github.com/octocat/hello.git
-  clone config --unset-all credential.https://github.com.helper 2>/dev/null || true
-  clone config credential.https://github.com.helper '!/opt/homebrew/bin/gh auth git-credential'
-  clone config --unset-all http.https://github.com/.extraheader 2>/dev/null || true
-  clone config --unset-all credential.https://github.com/octocat/hello.git.helper 2>/dev/null || true
+  # What gh auth setup-git writes.
+  for host in github.com gist.github.com; do
+    clone config --add "credential.https://$host.helper" ''
+    clone config --add "credential.https://$host.helper" '!/opt/homebrew/bin/gh auth git-credential'
+  done
+  unset GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
   export HOME="$dir/home"
   rm -rf "$HOME"
   mkdir -p "$HOME"
@@ -544,6 +547,96 @@ protected
 clone remote set-url origin https://octocat:ghp_secret@gitlab.example/octocat/hello.git
 run
 [[ $code == 1 && "$out" != *ghp_secret* && "$out" == *gitlab.example* ]] || fail "should refuse without the token, got $code: $out"
+
+name="a helper for every URL before gh's reset"
+protected
+git -C "$dir/clone" config --file "$dir/clone/.git/config.early" credential.helper osxkeychain
+{ cat "$dir/clone/.git/config.early"; cat "$dir/clone/.git/config"; } >"$dir/c" && mv "$dir/c" "$dir/clone/.git/config"
+run
+[[ $code == 0 ]] || fail "should pass, got $code: $out"
+
+name="gh auth status failing"
+protected
+touch "$FIX/auth-status.fail"
+run
+[[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+name="a second push URL"
+protected
+clone remote set-url --add --push origin https://github.com/octocat/hello.git
+clone remote set-url --add --push origin https://github.com/octocat/other.git
+expect_missing "git push"
+
+name="a push URL for another repository"
+protected
+clone remote set-url origin https://github.com/octocat/other.git
+expect_missing "git push"
+
+for var in GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS; do
+  name="$var set"
+  protected
+  export "$var=/usr/local/bin/owner-credentials"
+  expect_missing "$var"
+done
+
+name="core.sshCommand on an SSH origin that greets the gh account"
+protected
+clone remote set-url origin git@github.com:octocat/hello.git
+export SSH_LOGIN=agent-bot
+clone config core.sshCommand 'ssh -i ~/.ssh/owner_key'
+expect_missing "core.sshcommand"
+
+name="core.askPass"
+protected
+clone config core.askPass /usr/local/bin/owner-credentials
+expect_missing "core.askpass"
+
+name="an http.extraHeader for a wildcard URL"
+protected
+clone config 'http.https://*.github.com.extraheader' 'AUTHORIZATION: bearer ghp_owner'
+expect_missing "extraheader"
+
+name="an http.extraHeader passed through GIT_CONFIG_COUNT"
+protected
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0='AUTHORIZATION: bearer ghp_owner'
+expect_missing "extraheader"
+
+name="a .netrc with machine and host on separate lines"
+protected
+printf 'machine\nGitHub.com\nlogin octocat\npassword ghp_owner\n' >"$HOME/.netrc"
+expect_missing ".netrc"
+
+name="a _netrc with a default entry"
+protected
+printf 'default login octocat password ghp_owner\n' >"$HOME/_netrc"
+expect_missing "_netrc"
+
+name="a .netrc with an SSH origin"
+protected
+clone remote set-url origin git@github.com:octocat/hello.git
+export SSH_LOGIN=agent-bot
+printf 'machine example.com login x password y\n' >"$HOME/.netrc"
+expect_missing ".netrc"
+
+for url in 'https://*.com' https://GitHub.com https://github.com/octocat/hello.git; do
+  name="a helper for $url after gh's"
+  protected
+  clone config --add "credential.$url.helper" store
+  expect_missing "git push"
+done
+
+name="a reset only for gist.github.com"
+protected
+clone config --unset-all credential.https://github.com.helper
+clone config --add credential.helper store
+clone config --add credential.https://gist.github.com.helper ''
+clone config --add credential.https://github.com.helper '!/opt/homebrew/bin/gh auth git-credential'
+expect_missing "git push"
+
+name="credential.useHttpPath"
+protected
+clone config credential.useHttpPath true
+expect_missing "credential.usehttppath"
 
 name="a usage message that ends with the exit codes"
 code=0
