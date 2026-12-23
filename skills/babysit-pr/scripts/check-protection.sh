@@ -41,7 +41,7 @@ api() {
   printf '%s\n' "$response"
 }
 
-login="$(api "the signed-in account" user | jq -r '.login // empty')"
+login="$(api "the signed-in account" user | jq -r '.login | if type == "string" then . else "" end')"
 [[ -n "$login" ]] || refuse_unread "the signed-in account"
 login_lower="$(tr '[:upper:]' '[:lower:]' <<<"$login")"
 
@@ -57,6 +57,7 @@ rules="$(api "the rules on $branch" "repos/$repo/rules/branches/$branch_url?per_
 # Every value the checks below read must have the type GitHub documents.
 jq -e 'all(.[];
     (.type | type == "string")
+    and ((.type | IN("pull_request", "non_fast_forward", "deletion") | not) or (.ruleset_id | type == "number"))
     and (.type != "pull_request" or (.parameters | type == "object"
       and (.required_approving_review_count | type == "number")
       and (.require_code_owner_review | type == "boolean")
