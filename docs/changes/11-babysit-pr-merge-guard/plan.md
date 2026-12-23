@@ -208,6 +208,7 @@ After step 12, the PR description is updated: the head SHA, the `PASS` lines for
     - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
     - Example to copy: `tests/babysit-pr/check-protection.test.sh` (`protected`, `expect_missing`), `skills/babysit-pr/scripts/check-protection.sh` `api()` (type check on the whole response)
     - Commits: `test(babysit-pr): reproduce the seventh review's API findings`, `fix(babysit-pr): encode branches, type-check values, require write`
+    - As built: the fix commit also changed one existing case, "approvals survive a push after them", to expect the stale-dismissal message, because R10 now requires that setting. The PR says so.
 
 14. Narrow the push check to a best-effort credential check (R10 as revised).
     - Test first: cases "a second github.com account in gh", "an HTTPS helper before gh's", "an HTTPS helper set for the repository's path", "an http.extraHeader", "a .netrc entry for github.com" (with `HOME` pointed at a fixture folder), "credentials in the origin URL aren't printed", using the adversarial reviewer's tests from the seventh review comment. The fake `gh` answers `auth status` from `$FIX/auth-status.txt`, one account by default.
@@ -230,6 +231,34 @@ After step 12, the PR description is updated: the head SHA, the `PASS` lines for
     - Commit: `docs: require isolation and stale-review dismissal for babysit-pr`
 
 After step 16, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output, the `PASS` lines from the owner's next eval run for both models with the SHA they ran at, and the seventh review's fixes with their failing tests.
+
+17. Accept one credential setup instead of modelling git's (R10 as revised after the eighth review).
+    - Test first: `check-protection.test.sh` cases for every credential setting AC1 lists: a failing `gh auth status`, a second push URL, a push URL for another repository, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `core.sshCommand`, `core.askPass`, an extraheader for `https://*.github.com`, a `~/.netrc` with `machine` and `github.com` on separate lines, a `~/_netrc` with `default`, helpers after the reset for `https://*.com`, `https://GitHub.com` and the repository's path, a gist-only reset, `credential.useHttpPath`, and an extraheader passed through `GIT_CONFIG_COUNT`. Use the adversarial reviewer's tests from the eighth review comment where they exist. `protected()` writes the HTTPS baseline the way `gh auth setup-git` does, in the test's own `GIT_CONFIG_GLOBAL`, with `GIT_CONFIG_NOSYSTEM=1`.
+    - Fix: replace `config_for` and the netrc `grep` with one pass over `git config --null --list`: refuse any `core.sshcommand`, `core.askpass` or `*.extraheader` key, then walk the `credential.*` keys in order against the allowed sequence. Read the push URLs with `git remote get-url --push --all origin` and require one, matching `<owner/repo>`. Refuse when `GIT_SSH`, `GIT_SSH_COMMAND` or `GIT_ASKPASS` is set, or when `~/.netrc` or `~/_netrc` exists.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/check-protection.sh` `config_for` (reading `--null` output in config order)
+    - Commits: `test(babysit-pr): reproduce credential routes past the push check`, `fix(babysit-pr): accept only the setup gh or the agent's key gives`
+
+18. Type-check the last values `check-protection.sh` reads (R10).
+    - Test first: cases "a login that isn't a string" and "a ruleset id that isn't a number", which today skip the bypass check.
+    - Fix: check `type == "string"` for the login and `type == "number"` for each `ruleset_id` before using them, refusing as unread otherwise.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+    - Example to copy: the `auto_merge` type check in `skills/babysit-pr/scripts/check-protection.sh`
+    - Commits: `test(babysit-pr): reproduce untyped login and ruleset ids`, `fix(babysit-pr): type-check the login and ruleset ids`
+
+19. Read `Before merging:` as Markdown defines it (R14).
+    - Test first: `verify-local.test.sh` cases "a #28 line in the section", "a ~~~ fence in the section" (the commands after each still run) and "a wrapped list item" (posts `failure` "can't read Before merging command", runs nothing), from the adversarial reviewer's tests in the eighth review comment.
+    - Fix: in the awk parser, a heading is `^#{1,6}([ \t]|$)`; a fence opens on ```` ``` ```` or `~~~` and closes on the same marker; a top-level list item with no inline code span on its first line prints a marker the script turns into the failure.
+    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`
+    - Example to copy: the placeholder failure in `skills/babysit-pr/scripts/verify-local.sh` (posts `failure`, runs nothing)
+    - Commits: `test(babysit-pr): reproduce Before merging lines the parser skips`, `fix(babysit-pr): read Before merging as Markdown`
+
+20. Document the one accepted setup and where to run `verify-local.sh` (R11).
+    - Test first: none: no behavior change.
+    - Files: `README.md` "Merge gate and local verification": the push step lists exactly what the check accepts (one push URL, no `~/.netrc`, no SSH or askpass overrides, `gh auth setup-git` as the only HTTPS helper); the `local-verification` paragraph says the owner's review of the diff is the gate, and that `verify-local.sh` on an agent's PR runs the agent's code with the runner's credentials, so it runs in the agent's environment or after reading the diff.
+    - Commit: `docs: name the one push setup babysit-pr accepts`
+
+After step 20, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output, the eighth review's fixes with their failing tests, and a Changes and AC1 section that match the head. Steps 17 to 19 change scripts inside `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
 After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- npx skills add . --list`, and put the output in the PR. Then do the live checks under Proof. `evals/run.sh babysit-pr pr-babysitter` runs only when the owner asks (CLAUDE.md).
 
