@@ -52,16 +52,21 @@ if [[ "$(git rev-parse "$head_ref")" != "$sha" ]]; then
 fi
 
 # The first inline code span of each top-level item after `Before merging:`,
-# inside `## Verifying your work`, up to the next heading outside a fence.
+# inside `## Verifying your work`, up to the next heading outside a fence. An
+# item without one comes out marked with \001, so it fails instead of being
+# skipped.
 commands=()
 while IFS= read -r command; do
   commands+=("$command")
 done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_ref:CLAUDE.md" | awk '
-  /^[[:space:]]*```/ { fence = !fence; next }
-  fence { next }
-  /^#/ { list = 0; section = ($0 ~ /^## Verifying your work[[:space:]]*$/); next }
+  fence { if ($0 ~ ("^[[:space:]]*" fence)) fence = ""; next }
+  /^[[:space:]]*(```|~~~)/ { match($0, /(```|~~~)/); fence = substr($0, RSTART, 3); next }
+  /^##?#?#?#?#?([ \t]|$)/ { list = 0; section = ($0 ~ /^## Verifying your work[[:space:]]*$/); next }
   section && /^Before merging:/ { list = 1; next }
-  list && /^([-*+]|[0-9]+[.)])[[:space:]]/ && match($0, /`[^`]+`/) { print substr($0, RSTART + 1, RLENGTH - 2) }
+  list && /^([-*+]|[0-9]+[.)])[[:space:]]/ {
+    if (match($0, /`[^`]+`/)) print substr($0, RSTART + 1, RLENGTH - 2)
+    else print "\001" $0
+  }
 ')
 
 if [[ ${#commands[@]} == 0 ]]; then
@@ -69,7 +74,10 @@ if [[ ${#commands[@]} == 0 ]]; then
   exit 0
 fi
 for command in "${commands[@]}"; do
-  if [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then
+  if [[ "$command" == $'\001'* ]]; then
+    post_status failure "can't read Before merging command: ${command#$'\001'}"
+    exit 1
+  elif [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then
     post_status failure "placeholder in Before merging command: $command"
     exit 1
   fi
