@@ -153,6 +153,27 @@ grep -q "^status $sha .*state=failure.*description=placeholder in Before merging
   fail "should post the placeholder failure: $(cat "$CALLS")"
 [[ ! -e "$MARK" ]] || fail "should run nothing"
 
+name="a #28 line in the section"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n#28 replaces this list.\n\n- `touch "$MARK"`\n' >"$dir/issue-ref.md"
+setup "$dir/issue-ref.md"
+run
+[[ $code == 0 && -e "$MARK" ]] || fail "a line starting with # but no space isn't a heading, so the command should run, got $code: $out"
+
+name="a ~~~ fence in the section"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n~~~\n# an example\n```\n~~~\n\n- `touch "$MARK"`\n' >"$dir/tilde.md"
+setup "$dir/tilde.md"
+run
+[[ $code == 0 && -e "$MARK" ]] || fail "the # line is inside a ~~~ fence, so the command should run, got $code: $out"
+
+name="a wrapped list item"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- Run the evals, with\n  `exit 3`\n- `touch "$MARK"`\n' >"$dir/wrapped.md"
+setup "$dir/wrapped.md"
+run
+[[ $code == 1 ]] || fail "should fail, got $code: $out"
+grep -q "^status $sha .*state=failure.*description=can't read Before merging command: - Run the evals, with" "$CALLS" ||
+  fail "should post the unreadable item: $(cat "$CALLS")"
+[[ ! -e "$MARK" ]] || fail "should run nothing"
+
 name="fork"
 setup "$dir/mark.md"
 sed -i.bak 's/"isCrossRepository": false/"isCrossRepository": true/' "$PRVIEW"
