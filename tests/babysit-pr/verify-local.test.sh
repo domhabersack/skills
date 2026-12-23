@@ -16,6 +16,7 @@ cat >"$dir/bin/gh" <<'GH'
 # `pr comment` copies its --body-file to $COMMENT.
 case "$1 $2" in
   "repo view") echo octocat/hello ;;
+  "api user") echo '{"login": "agent-bot"}' ;;
   "pr view") cat "$PRVIEW" ;;
   "pr comment")
     while [[ $# -gt 0 ]]; do [[ "$1" == --body-file ]] && cp "$2" "$COMMENT"; shift; done
@@ -118,11 +119,24 @@ grep -q "^status $sha .*state=success.*description=no before-merge checks" "$CAL
 name="already success"
 claude "$dir/mark.md" 'touch "$MARK"'
 setup "$dir/mark.md"
-echo '[{"context": "local-verification", "state": "success"}, {"context": "local-verification", "state": "failure"}]' >"$STATUSES"
+echo '[{"context": "local-verification", "state": "success", "creator": {"login": "agent-bot"}}, {"context": "local-verification", "state": "failure", "creator": {"login": "agent-bot"}}]' >"$STATUSES"
 run
 [[ $code == 0 ]] || fail "should succeed: $out"
+[[ "$out" == *"by @agent-bot"* ]] || fail "should name the account that posted it: $out"
 [[ ! -s "$CALLS" ]] || fail "should post nothing: $(cat "$CALLS")"
 [[ ! -e "$MARK" ]] || fail "should run nothing"
+
+name="a success posted by another account"
+setup "$dir/mark.md"
+echo '[{"context": "local-verification", "state": "success", "creator": {"login": "someone-else"}}]' >"$STATUSES"
+run
+[[ $code == 0 && -e "$MARK" ]] || fail "should run the commands, not trust another account's status: $out"
+
+name="another account's failure after this account's success"
+setup "$dir/mark.md"
+echo '[{"context": "local-verification", "state": "failure", "creator": {"login": "someone-else"}}, {"context": "local-verification", "state": "success", "creator": {"login": "agent-bot"}}]' >"$STATUSES"
+run
+[[ $code == 0 && -e "$MARK" ]] || fail "should run again when the latest status isn't this account's success: $out"
 
 name="earlier failure"
 setup "$dir/mark.md"
