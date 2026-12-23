@@ -156,9 +156,26 @@ else
   done < <(jq -r '.errors[] | .message | split("\n")[0]' <<<"$errors")
 fi
 
+# Best-effort: the agent must run where only its own credentials exist (README).
+# These catch the common ways another account stays within reach.
+accounts="$(gh auth status --hostname github.com 2>&1)" || refuse_unread "gh's logins"
+count="$(grep -c 'Logged in to github.com' <<<"$accounts" || true)"
+[[ "$count" == 1 ]] ||
+  missing+=("one GitHub account in gh: gh is logged in to github.com $count times, and the agent could switch to another (\`gh auth logout --user <login>\`)")
+
 # git push uses git's own credentials, not gh's, so it must go out as the
 # account the rules were read for.
 push_url="$(git remote get-url --push origin 2>/dev/null || true)"
+# config_for <section> <key>: values of every <section>.*<key> entry that is
+# unscoped or scoped to a github.com URL, in config order. It counts more URLs
+# than git matches, which only makes the check stricter.
+config_for() {
+  git config --null --get-regexp "^$1\\..*$2\$" 2>/dev/null |
+    while IFS= read -r -d '' entry; do
+      key="${entry%%$'\n'*}"
+      [[ "$key" == "$1.$2" || "$key" == *github.com* ]] && printf '%s\n' "${entry#*$'\n'}"
+    done
+}
 case "$push_url" in
   git@github.com:* | ssh://git@github.com/*)
     greeting="$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 git@github.com 2>&1 || true)"
@@ -170,18 +187,30 @@ case "$push_url" in
     fi
     ;;
   https://github.com/*)
-    helper="$(git config --get-urlmatch credential.helper https://github.com 2>/dev/null || true)"
-    [[ "$helper" == *'gh auth git-credential' ]] ||
-      missing+=("git push from this clone going out as @$login: origin uses HTTPS, so run \`gh auth setup-git\` to have git use gh's account")
+    # Git asks every helper in order; an empty value clears the ones before it.
+    helpers=()
+    while IFS= read -r helper; do
+      if [[ -z "$helper" ]]; then helpers=(); else helpers+=("$helper"); fi
+    done < <(config_for credential helper)
+    gh_only=${#helpers[@]}
+    for helper in ${helpers[@]+"${helpers[@]}"}; do
+      [[ "$helper" == *'gh auth git-credential' ]] || gh_only=0
+    done
+    [[ "$gh_only" != 0 ]] ||
+      missing+=("git push from this clone going out as @$login: origin uses HTTPS, so gh's must be the only credential helper for github.com (\`gh auth setup-git\`, and remove the others)")
+    [[ -z "$(config_for http extraheader)" ]] ||
+      missing+=("git push from this clone going out as @$login: an http.extraHeader for github.com sends its own credentials, so remove it")
+    if grep -Eqs '(^|[[:space:]])(machine[[:space:]]+github\.com|default)([[:space:]]|$)' "$HOME/.netrc" "$HOME/_netrc"; then
+      missing+=("git push from this clone going out as @$login: ~/.netrc has credentials for github.com, which git uses before gh's, so remove them")
+    fi
     ;;
   "") missing+=("git push from this clone going out as @$login: the clone has no origin remote") ;;
-  *) missing+=("git push from this clone going out as @$login: origin ($push_url) isn't a github.com remote the check can confirm") ;;
+  *) missing+=("git push from this clone going out as @$login: origin ($(sed -E 's#://[^/@]*@#://#' <<<"$push_url")) isn't a github.com remote the check can confirm") ;;
 esac
 
 case "$auto_merge" in
   false) ;;
   true) missing+=("auto-merge turned off in the repository settings, so an approval doesn't merge for the agent") ;;
-  *) missing+=("auto-merge turned off; GitHub didn't say whether it is, which happens without write access") ;;
 esac
 
 if [[ ${#missing[@]} -gt 0 ]]; then
