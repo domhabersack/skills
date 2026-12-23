@@ -13,6 +13,10 @@ cat >"$dir/bin/gh" <<'GH'
 # Fake gh api. A missing fixture fails like GitHub's 404, and a fixture
 # path with .502 appended fails like a server error: exit 1, with the error
 # JSON on stdout and the status on stderr, as the real gh does.
+if [[ "$1 $2" == "auth status" ]]; then
+  cat "$FIX/auth-status.txt"
+  exit 0
+fi
 [[ "$1" == api ]] || { echo "unexpected: gh $*" >&2; exit 1; }
 case "$2" in
   user) file="$FIX/user.json" ;;
@@ -98,6 +102,7 @@ protected() {
   rm -rf "$FIX"
   mkdir -p "$FIX/contents/.github"
   echo '{"login": "agent-bot"}' >"$FIX/user.json"
+  printf 'github.com\n  ✓ Logged in to github.com account agent-bot (keyring)\n  - Active account: true\n' >"$FIX/auth-status.txt"
   echo '{"default_branch": "main", "allow_auto_merge": false, "permissions": {"admin": false, "push": true}}' >"$FIX/repo.json"
   echo '{"permission": "write", "role_name": "write"}' >"$FIX/permission.json"
   cat >"$FIX/rules.json" <<'JSON'
@@ -114,6 +119,11 @@ JSON
   clone remote add origin https://github.com/octocat/hello.git
   clone config --unset-all credential.https://github.com.helper 2>/dev/null || true
   clone config credential.https://github.com.helper '!/opt/homebrew/bin/gh auth git-credential'
+  clone config --unset-all http.https://github.com/.extraheader 2>/dev/null || true
+  clone config --unset-all credential.https://github.com/octocat/hello.git.helper 2>/dev/null || true
+  export HOME="$dir/home"
+  rm -rf "$HOME"
+  mkdir -p "$HOME"
   unset SSH_LOGIN
 }
 # expect_missing <words the output must contain>
@@ -500,6 +510,40 @@ jq 'map(if .type == "pull_request" then .parameters.required_approving_review_co
   "$FIX/rules.json" >"$FIX/r" && mv "$FIX/r" "$FIX/rules.json"
 run
 [[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
+
+name="a second github.com account in gh"
+protected
+printf '  ✓ Logged in to github.com account octocat (keyring)\n  - Active account: false\n' >>"$FIX/auth-status.txt"
+expect_missing "one GitHub account"
+
+name="an HTTPS helper before gh's"
+protected
+clone config --unset-all credential.https://github.com.helper
+clone config --add credential.https://github.com.helper store
+clone config --add credential.https://github.com.helper '!/opt/homebrew/bin/gh auth git-credential'
+expect_missing "git push"
+
+name="an HTTPS origin whose repository path has its own credential helper"
+protected
+clone config --add credential.https://github.com/octocat/hello.git.helper ''
+clone config --add credential.https://github.com/octocat/hello.git.helper store
+expect_missing "git push"
+
+name="an HTTPS origin with an Authorization header in http.extraHeader"
+protected
+clone config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'octocat:ghp_owner' | base64)"
+expect_missing "extraHeader"
+
+name="an HTTPS origin with a .netrc entry for github.com"
+protected
+printf 'machine github.com login octocat password ghp_owner\n' >"$HOME/.netrc"
+expect_missing ".netrc"
+
+name="credentials in the origin URL aren't printed"
+protected
+clone remote set-url origin https://octocat:ghp_secret@gitlab.example/octocat/hello.git
+run
+[[ $code == 1 && "$out" != *ghp_secret* && "$out" == *gitlab.example* ]] || fail "should refuse without the token, got $code: $out"
 
 name="a usage message that ends with the exit codes"
 code=0
