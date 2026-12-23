@@ -638,6 +638,20 @@ protected
 clone config credential.useHttpPath true
 expect_missing "credential.usehttppath"
 
+name="a login that isn't a string"
+protected
+echo '{"login": true}' >"$FIX/user.json"
+run
+[[ $code == 1 && "$out" == *"couldn't read the signed-in account"* ]] || fail "should refuse and say so, got $code: $out"
+
+for id in '""' '"1"' null; do
+  name="a ruleset id of $id"
+  protected
+  jq --argjson id "$id" 'map(.ruleset_id = $id)' "$FIX/rules.json" >"$FIX/r" && mv "$FIX/r" "$FIX/rules.json"
+  run
+  [[ $code == 1 && "$out" == *"couldn't read the rules on main"* ]] || fail "should refuse and say so, got $code: $out"
+done
+
 name="a usage message that ends with the exit codes"
 code=0
 out="$("$script" 2>&1)" || code=$?
