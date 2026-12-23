@@ -49,7 +49,7 @@ Read the `Before merging:` list under `## Verifying your work` in the base branc
 - **Yes:** run `scripts/verify-local.sh <pr>`, and report what it printed. It posts `local-verification` on the head SHA, plus a PR comment with the output.
 - **No:** end with “Waiting on local verification. Run `<path to scripts>/verify-local.sh <pr>` when you're ready.”
 
-The PR is **ready** only when the head SHA's `local-verification` status is `success`. Check it with `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '[.[] | select(.context == "local-verification")][0].state'`. Then run `scripts/pr-labels.sh <owner/repo> <issue> needs-review`.
+The PR is **ready** only when the head SHA's latest `local-verification` status is `success` and was posted by this session's `gh` account, since anyone with push access can post one. Check it with `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '[.[] | select(.context == "local-verification")][0] | "\(.state) \(.creator.login)"'`, and compare with `gh api user --jq .login`. Then run `scripts/pr-labels.sh <owner/repo> <issue> needs-review`.
 
 ## 5. Report
 

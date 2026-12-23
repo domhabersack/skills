@@ -221,7 +221,8 @@ After step 12, the PR description is updated: the head SHA, the `PASS` lines for
     - Fix: `verify-local.sh` reads the `gh` login and selects the latest `local-verification` status whose `creator.login` matches before trusting `success`; `SKILL.md` step 4's ready check uses the same filter (`select(.context == "local-verification" and .creator.login == $login)`).
     - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`, `skills/babysit-pr/SKILL.md`
     - Conventions: check `SKILL.md` with `/skill-creator` (CLAUDE.md), and say in the PR that it ran.
-    - Commits: `test(babysit-pr): reproduce a local-verification posted by another account`, `fix(babysit-pr): trust only this account's local-verification`
+    - As built, following R15: both read the latest `local-verification` status overall and trust it only when it's `success` with this account as `creator.login`. Taking this account's latest status instead would ignore a newer failure from another account. The "already success" case's fixture now names its creator, and a third case, "another account's failure after this account's success", guards the order.
+    - Commits: `test(babysit-pr): reproduce a local-verification by another account` (the planned subject was over 72 characters), `fix(babysit-pr): trust only this account's local-verification`
 
 16. Document isolation and the revised settings (R11).
     - Test first: none: no behavior change.

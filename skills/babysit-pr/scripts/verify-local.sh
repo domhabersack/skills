@@ -23,10 +23,12 @@ view="$(gh pr view "$pr" --json headRefOid,baseRefName)"
 sha="$(jq -r .headRefOid <<<"$view")"
 base="$(jq -r .baseRefName <<<"$view")"
 
-state="$(gh api "repos/$repo/commits/$sha/statuses" |
-  jq -r '[.[] | select(.context == "local-verification")][0].state // ""')"
-if [[ "$state" == success ]]; then
-  echo "already verified: $sha has local-verification success"
+# Anyone with push access can post this status, so only this account's counts.
+login="$(gh api user | jq -r .login)"
+latest="$(gh api "repos/$repo/commits/$sha/statuses" |
+  jq -r '[.[] | select(.context == "local-verification")][0] | "\(.state) \(.creator.login)"')"
+if [[ "$latest" == "success $login" ]]; then
+  echo "already verified: $sha has local-verification success by @$login"
   exit 0
 fi
 
