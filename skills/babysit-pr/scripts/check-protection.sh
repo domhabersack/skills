@@ -11,13 +11,15 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,9s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
 [[ $# == 2 ]] || usage
 repo="$1"
 branch="$2"
+# The branch as it goes into a URL path or query: git allows # and & in names.
+branch_url="$(jq -rn --arg b "$branch" '$b | @uri')"
 
 # fd 3 is the script's stdout, so a refusal from inside $(...) still reaches it.
 exec 3>&1
@@ -43,27 +45,38 @@ login="$(api "the signed-in account" user | jq -r '.login // empty')"
 [[ -n "$login" ]] || refuse_unread "the signed-in account"
 login_lower="$(tr '[:upper:]' '[:lower:]' <<<"$login")"
 
-repository="$(api "the repository settings" "repos/$repo")"
-auto_merge="$(jq -r '.allow_auto_merge' <<<"$repository")"
-admin="$(jq -r '.permissions.admin | if type == "boolean" then . else "" end' <<<"$repository")"
-[[ -n "$admin" ]] || refuse_unread "@$login's permissions on the repository"
+auto_merge="$(api "the repository settings" "repos/$repo" |
+  jq -r '.allow_auto_merge | if type == "boolean" then . else "" end')"
+[[ -n "$auto_merge" ]] || refuse_unread "the repository's auto-merge setting"
 
-rules="$(api "the rules on $branch" "repos/$repo/rules/branches/$branch?per_page=100" array)"
+role="$(api "@$login's role on the repository" "repos/$repo/collaborators/$login/permission" |
+  jq -r '.role_name | if type == "string" then . else "" end')"
+[[ -n "$role" ]] || refuse_unread "@$login's role on the repository"
+
+rules="$(api "the rules on $branch" "repos/$repo/rules/branches/$branch_url?per_page=100" array)"
+# Every value the checks below read must have the type GitHub documents.
+jq -e 'all(.[];
+    (.type | type == "string")
+    and (.type != "pull_request" or (.parameters | type == "object"
+      and (.required_approving_review_count | type == "number")
+      and (.require_code_owner_review | type == "boolean")
+      and (.dismiss_stale_reviews_on_push | type == "boolean"))))' \
+  >/dev/null <<<"$rules" || refuse_unread "the rules on $branch"
 
 missing=()
 
 if ! jq -e 'any(.[]; .type == "pull_request")' >/dev/null <<<"$rules"; then
   missing+=("a ruleset on $branch to require a pull request before merging")
 else
-  jq -e '[.[] | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max >= 1' \
+  jq -e '[.[] | select(.type == "pull_request") | .parameters.required_approving_review_count] | max >= 1' \
     >/dev/null <<<"$rules" ||
     missing+=("at least one approving review required before merging into $branch")
   jq -e 'any(.[]; .type == "pull_request" and .parameters.require_code_owner_review == true)' \
     >/dev/null <<<"$rules" ||
     missing+=("a required review from a code owner before merging into $branch")
-  jq -e 'any(.[]; .type == "pull_request" and (.parameters.require_last_push_approval == true or .parameters.dismiss_stale_reviews_on_push == true))' \
+  jq -e 'any(.[]; .type == "pull_request" and .parameters.dismiss_stale_reviews_on_push == true)' \
     >/dev/null <<<"$rules" ||
-    missing+=("an approval of the most recent push before merging into $branch (\"Require approval of the most recent reviewable push\" or \"Dismiss stale pull request approvals when new commits are pushed\"), so an approval doesn't carry over to commits the agent pushes after it")
+    missing+=("stale approvals dismissed on $branch (\"Dismiss stale pull request approvals when new commits are pushed\"), so an approval doesn't carry over to commits pushed after it, whoever pushes them")
 fi
 jq -e 'any(.[]; .type == "non_fast_forward")' >/dev/null <<<"$rules" ||
   missing+=("a rule on $branch to block force pushes")
@@ -81,8 +94,8 @@ for id in $(jq -r '[.[] | select(.type == "pull_request" or .type == "non_fast_f
   esac
 done
 
-[[ "$admin" == false ]] ||
-  missing+=("@$login without admin rights on the repository: an admin can change or turn off the ruleset, so give the account write access instead")
+[[ "$role" == write ]] ||
+  missing+=("@$login with the write role on the repository: its role is $role, which can change rulesets or the settings this check relies on")
 
 # GitHub reads the first CODEOWNERS it finds, in this order; within it, the
 # last matching rule wins. Only a 404 means a location has no file: after any
@@ -90,7 +103,7 @@ done
 found=""
 codeowners=""
 for path in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
-  if response="$(gh api "repos/$repo/contents/$path?ref=$branch" 2>"$err")"; then
+  if response="$(gh api "repos/$repo/contents/$path?ref=$branch_url" 2>"$err")"; then
     codeowners="$(jq -r '.content | gsub("\n"; "") | @base64d' <<<"$response")" || refuse_unread "$path"
     codeowners="${codeowners//$'\r'/}"
     found="$path"
@@ -135,8 +148,9 @@ else
   done < <(awk '{ sub(/#.*/, "") } NF { print }' <<<"$codeowners")
   [[ -n "$catch_all" ]] ||
     missing+=("an owner for * in CODEOWNERS (a rule for *, ** or /**), so every file has a code owner")
-  errors="$(api "the CODEOWNERS errors on $branch" "repos/$repo/codeowners/errors?ref=$branch")"
-  jq -e '.errors | type == "array"' >/dev/null <<<"$errors" || refuse_unread "the CODEOWNERS errors on $branch"
+  errors="$(api "the CODEOWNERS errors on $branch" "repos/$repo/codeowners/errors?ref=$branch_url")"
+  jq -e '.errors | type == "array" and all(.[]; type == "object" and (.message | type == "string"))' \
+    >/dev/null <<<"$errors" || refuse_unread "the CODEOWNERS errors on $branch"
   while IFS= read -r message; do
     missing+=("CODEOWNERS without errors: GitHub reports \"$message\"")
   done < <(jq -r '.errors[] | .message | split("\n")[0]' <<<"$errors")

@@ -298,7 +298,7 @@ name="approvals survive a push after them"
 protected
 jq 'map(if .type == "pull_request" then .parameters += {"dismiss_stale_reviews_on_push": false, "require_last_push_approval": false} else . end)' \
   "$FIX/rules.json" >"$FIX/r" && mv "$FIX/r" "$FIX/rules.json"
-expect_missing "most recent push"
+expect_missing "Dismiss stale pull request approvals"
 
 name="stale approvals dismissed on push"
 protected
