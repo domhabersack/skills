@@ -49,11 +49,12 @@ skills.sh only installs skills. Subagents in `agents/` are Claude Code-specific 
 
 `/babysit-pr` acts up to the owner's gate and never passes it, and GitHub enforces that gate. Before it hands a PR to the `pr-babysitter` agent, `skills/babysit-pr/scripts/check-protection.sh` checks that the settings on the PR's base branch make the owner's approval a requirement for the `gh` account in use, and that `git push` from the clone goes out as that account. `/babysit-pr` stops if they don't. A repository admin sets them up once:
 
-1. Give the agent its own GitHub account with write access, not admin: an admin can change or turn off a ruleset. Rulesets can't tell an agent that uses the owner's token from the owner.
-2. Add a ruleset (Settings → Rules → Rulesets) targeting the default branch and any other branch PRs go into, with enforcement Active and no bypass for the agent's account, its teams or its role. Turn on "Require a pull request before merging" with at least one required approval, "Require review from Code Owners" and "Require approval of the most recent reviewable push" (or "Dismiss stale pull request approvals when new commits are pushed"), plus "Block force pushes" and "Restrict deletions".
+1. Give the agent its own GitHub account with the Write role exactly: Admin, Maintain or a custom role can change rulesets or settings the check relies on. Rulesets can't tell an agent that uses the owner's token from the owner.
+2. Add a ruleset (Settings → Rules → Rulesets) targeting the default branch and any other branch PRs go into, with enforcement Active and no bypass for the agent's account, its teams or its role. Turn on "Require a pull request before merging" with at least one required approval, "Require review from Code Owners" and "Dismiss stale pull request approvals when new commits are pushed", plus "Block force pushes" and "Restrict deletions". "Require approval of the most recent reviewable push" alone isn't enough: it keeps your approval of an earlier commit when someone else pushes after it.
 3. Add a `CODEOWNERS` file in `.github/`, the root or `docs/`. It needs a rule for `*`, `**` or `/**`, and every rule must name at least one owner. No rule may name the agent's account, a team the agent is in, or an email address. GitHub must report no errors for the file: an owner without write access counts as an error.
 4. Turn off "Allow auto-merge" (Settings → General), so your approval doesn't merge on the agent's behalf.
 5. Make `git push` use the agent's account: load the agent's SSH key for an SSH `origin`, or run `gh auth setup-git` for an HTTPS one.
+6. Run the agent as an operating-system user, in a container or on a machine that holds only the agent's credentials. If your own `gh` login, SSH key, token variable, `~/.netrc` entry or git setting is within reach, the agent can switch to it with one command. `check-protection.sh` refuses the common cases (a second `gh` login, an SSH key or credential helper for another account, an `http.extraHeader`, a `~/.netrc` entry for github.com), but no check can rule out every way.
 
 These settings don't cover everything. Once you approve a PR's current head, GitHub would accept a merge from the agent's account, and only the agent's instructions stop it. A workflow file the agent pushes on its branch runs with the repository's secrets. Two more rulesets are recommended, though the check doesn't look for them: one that blocks force pushes on every branch except `agent/**`, and one that keeps the agent from changing `.github/workflows/**`.
 
@@ -65,7 +66,7 @@ Some checks must pass before a merge but are too costly for CI, such as model-gr
 skills/babysit-pr/scripts/verify-local.sh 12
 ```
 
-It reads the commands from the base branch's `CLAUDE.md`, runs them in a temporary worktree at the PR's head commit, and posts the commit status `local-verification` (`success` or `failure`) with the output as a PR comment. Make that status a required check in the default branch's ruleset. It refuses PRs from forks and from authors without write access, since it runs their code on your machine.
+It reads the commands from the base branch's `CLAUDE.md`, runs them in a temporary worktree at the PR's head commit, and posts the commit status `local-verification` (`success` or `failure`) with the output as a PR comment. Make that status a required check in the default branch's ruleset. It refuses PRs from forks and from authors without write access, since it runs their code on your machine. The status is the report of whoever posted it: any account with push access can post one, the agent's included. `verify-local.sh` and `/babysit-pr` only trust one posted by their own `gh` account, so run it yourself when you rely on it.
 
 ## Layout
 
