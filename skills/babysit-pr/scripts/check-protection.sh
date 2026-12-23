@@ -164,48 +164,75 @@ count="$(grep -c 'Logged in to github.com' <<<"$accounts" || true)"
   missing+=("one GitHub account in gh: gh is logged in to github.com $count times, and the agent could switch to another (\`gh auth logout --user <login>\`)")
 
 # git push uses git's own credentials, not gh's, so it must go out as the
-# account the rules were read for.
-push_url="$(git remote get-url --push origin 2>/dev/null || true)"
-# config_for <section> <key>: values of every <section>.*<key> entry that is
-# unscoped or scoped to a github.com URL, in config order. It counts more URLs
-# than git matches, which only makes the check stricter.
-config_for() {
-  git config --null --get-regexp "^$1\\..*$2\$" 2>/dev/null |
-    while IFS= read -r -d '' entry; do
-      key="${entry%%$'\n'*}"
-      [[ "$key" == "$1.$2" || "$key" == *github.com* ]] && printf '%s\n' "${entry#*$'\n'}"
-    done
-}
-case "$push_url" in
-  git@github.com:* | ssh://git@github.com/*)
+# account the rules were read for. Git has more ways to pick credentials than a
+# check can follow, so this accepts the one setup it knows to be the agent's
+# (gh auth setup-git, or the agent's SSH key) and refuses anything else.
+push="git push from this clone going out as @$login"
+push_urls=()
+while IFS= read -r url; do
+  push_urls+=("$url")
+done < <(git remote get-url --push --all origin 2>/dev/null || true)
+
+for var in GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS; do
+  [[ -z "${!var+set}" ]] || missing+=("$push: $var is set, so git can use other credentials; unset it")
+done
+for netrc in .netrc _netrc; do
+  [[ ! -e "$HOME/$netrc" ]] || missing+=("$push: ~/$netrc exists, and git can send its credentials instead of gh's; remove it")
+done
+
+# Entries come in the order git reads them, every scope and the environment
+# included: "key\nvalue\0", with the key lowercased except for a URL in it.
+# The credential entries must be helpers, then the github.com reset that
+# clears them, then only gh's helper (and gist.github.com's, which github.com
+# never uses).
+reset=no
+gh_helper=no
+while IFS= read -r -d '' entry; do
+  key="${entry%%$'\n'*}"
+  value=""
+  [[ "$entry" != *$'\n'* ]] || value="${entry#*$'\n'}"
+  case "$key" in
+    *.extraheader) missing+=("$push: $key sends its own credentials (an http.extraHeader); remove it") ;;
+    core.sshcommand) missing+=("$push: $key picks its own SSH command and key; remove it") ;;
+    core.askpass) missing+=("$push: $key can supply other credentials; remove it") ;;
+    credential.https://gist.github.com.helper) ;;
+    credential.https://github.com.helper)
+      if [[ -z "$value" ]]; then
+        reset=yes
+        gh_helper=no
+      elif [[ "$reset" == yes && "$value" == *'gh auth git-credential' ]]; then
+        gh_helper=yes
+      elif [[ "$reset" == yes ]]; then
+        missing+=("$push: $key is set to another helper after gh's reset; remove it")
+      fi
+      ;;
+    credential.*.helper | credential.helper)
+      [[ "$reset" == no ]] ||
+        missing+=("$push: $key comes after gh's reset for github.com, so git asks it too; remove it")
+      ;;
+    credential.*) missing+=("$push: $key isn't part of what \`gh auth setup-git\` writes; remove it") ;;
+  esac
+done < <(git config --null --list 2>/dev/null || true)
+
+if [[ ${#push_urls[@]} -gt 1 ]]; then
+  missing+=("$push: origin has ${#push_urls[@]} push URLs, and git pushes to each; keep one")
+fi
+case "${push_urls[0]:-}" in
+  "git@github.com:$repo" | "git@github.com:$repo.git" | "ssh://git@github.com/$repo" | "ssh://git@github.com/$repo.git")
     greeting="$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 git@github.com 2>&1 || true)"
     pusher="$(sed -n 's/^Hi \([^!]*\)!.*/\1/p' <<<"$greeting" | head -n 1)"
     if [[ -z "$pusher" ]]; then
-      missing+=("git push from this clone going out as @$login: GitHub didn't greet the SSH key for origin with an account")
+      missing+=("$push: GitHub didn't greet the SSH key for origin with an account")
     elif [[ "$(tr '[:upper:]' '[:lower:]' <<<"$pusher")" != "$login_lower" ]]; then
-      missing+=("git push from this clone going out as @$login: origin uses SSH, and the loaded key pushes as @$pusher")
+      missing+=("$push: origin uses SSH, and the loaded key pushes as @$pusher")
     fi
     ;;
-  https://github.com/*)
-    # Git asks every helper in order; an empty value clears the ones before it.
-    helpers=()
-    while IFS= read -r helper; do
-      if [[ -z "$helper" ]]; then helpers=(); else helpers+=("$helper"); fi
-    done < <(config_for credential helper)
-    gh_only=${#helpers[@]}
-    for helper in ${helpers[@]+"${helpers[@]}"}; do
-      [[ "$helper" == *'gh auth git-credential' ]] || gh_only=0
-    done
-    [[ "$gh_only" != 0 ]] ||
-      missing+=("git push from this clone going out as @$login: origin uses HTTPS, so gh's must be the only credential helper for github.com (\`gh auth setup-git\`, and remove the others)")
-    [[ -z "$(config_for http extraheader)" ]] ||
-      missing+=("git push from this clone going out as @$login: an http.extraHeader for github.com sends its own credentials, so remove it")
-    if grep -Eqs '(^|[[:space:]])(machine[[:space:]]+github\.com|default)([[:space:]]|$)' "$HOME/.netrc" "$HOME/_netrc"; then
-      missing+=("git push from this clone going out as @$login: ~/.netrc has credentials for github.com, which git uses before gh's, so remove them")
-    fi
+  "https://github.com/$repo" | "https://github.com/$repo.git")
+    [[ "$gh_helper" == yes ]] ||
+      missing+=("$push: origin uses HTTPS, so gh's must be the only credential helper for github.com (\`gh auth setup-git\`, and remove the others)")
     ;;
-  "") missing+=("git push from this clone going out as @$login: the clone has no origin remote") ;;
-  *) missing+=("git push from this clone going out as @$login: origin ($(sed -E 's#://[^/@]*@#://#' <<<"$push_url")) isn't a github.com remote the check can confirm") ;;
+  "") missing+=("$push: the clone has no origin remote") ;;
+  *) missing+=("$push: origin ($(sed -E 's#://[^/@]*@#://#' <<<"${push_urls[0]}")) isn't $repo on github.com") ;;
 esac
 
 [[ "$auto_merge" == false ]] ||

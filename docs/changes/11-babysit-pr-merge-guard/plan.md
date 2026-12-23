@@ -237,6 +237,7 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Fix: replace `config_for` and the netrc `grep` with one pass over `git config --null --list`: refuse any `core.sshcommand`, `core.askpass` or `*.extraheader` key, then walk the `credential.*` keys in order against the allowed sequence. Read the push URLs with `git remote get-url --push --all origin` and require one, matching `<owner/repo>`. Refuse when `GIT_SSH`, `GIT_SSH_COMMAND` or `GIT_ASKPASS` is set, or when `~/.netrc` or `~/_netrc` exists.
     - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
     - Example to copy: `skills/babysit-pr/scripts/check-protection.sh` `config_for` (reading `--null` output in config order)
+    - As built: `protected()` recreates the clone for each case and writes the `gh auth setup-git` entries into its local config, so cases that remove them keep working; `GIT_CONFIG_GLOBAL` stays `/dev/null`. Two existing cases, "another credential helper" and "no credential helper", failed against that baseline before the fix, because the gist.github.com entries contain `github.com`; they're unchanged. Checked on this machine: the SSH `origin` and an HTTPS clone with the system and global `osxkeychain` helpers before gh's reset both pass the credential checks.
     - Commits: `test(babysit-pr): reproduce credential routes past the push check`, `fix(babysit-pr): accept only the setup gh or the agent's key gives`
 
 18. Type-check the last values `check-protection.sh` reads (R10).
