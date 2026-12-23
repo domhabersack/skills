@@ -208,10 +208,8 @@ case "$push_url" in
   *) missing+=("git push from this clone going out as @$login: origin ($(sed -E 's#://[^/@]*@#://#' <<<"$push_url")) isn't a github.com remote the check can confirm") ;;
 esac
 
-case "$auto_merge" in
-  false) ;;
-  true) missing+=("auto-merge turned off in the repository settings, so an approval doesn't merge for the agent") ;;
-esac
+[[ "$auto_merge" == false ]] ||
+  missing+=("auto-merge turned off in the repository settings, so an approval doesn't merge for the agent")
 
 if [[ ${#missing[@]} -gt 0 ]]; then
   echo "refused: $repo doesn't make the owner's approval a requirement for @$login, so /babysit-pr won't start. Missing:"
