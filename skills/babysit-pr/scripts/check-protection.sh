@@ -123,11 +123,12 @@ else
   while read -r pattern owner_list; do
     is_catch_all=""
     case "$pattern" in '*' | '**' | '/**') catch_all=1 is_catch_all=1 ;; esac
-    if [[ -z "$owner_list" && -n "$is_catch_all" ]]; then
-      missing+=("an owner for * in CODEOWNERS: the rule for $pattern names no one, so no file needs a code owner's review")
-      continue
-    elif [[ -z "$owner_list" ]]; then
-      missing+=("an owner for $pattern in CODEOWNERS: the rule names no one, so its files need no code owner's review")
+    if [[ -z "$owner_list" ]]; then
+      if [[ -n "$is_catch_all" ]]; then
+        missing+=("an owner for * in CODEOWNERS: the rule for $pattern names no one, so no file needs a code owner's review")
+      else
+        missing+=("an owner for $pattern in CODEOWNERS: the rule names no one, so its files need no code owner's review")
+      fi
       continue
     fi
     read -ra owners <<<"$owner_list"
@@ -203,10 +204,12 @@ while IFS= read -r -d '' entry; do
       if [[ -z "$value" ]]; then
         reset=yes
         gh_helper=no
-      elif [[ "$reset" == yes && ("$value" == '!gh auth git-credential' || "$value" == "!$gh_path auth git-credential") ]]; then
-        gh_helper=yes
       elif [[ "$reset" == yes ]]; then
-        missing+=("$push: $key is set to another helper after gh's reset; remove it")
+        if [[ "$value" == '!gh auth git-credential' || "$value" == "!$gh_path auth git-credential" ]]; then
+          gh_helper=yes
+        else
+          missing+=("$push: $key is set to another helper after gh's reset; remove it")
+        fi
       fi
       ;;
     credential.*.helper | credential.helper)

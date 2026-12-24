@@ -69,13 +69,12 @@ paginate comments 'author { login } body url createdAt'
 # limit never turns the owner into a stranger.
 trusted='[]'
 while IFS= read -r login; do
-  if permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq .permission 2>"$tmp/err")"; then
-    :
-  elif grep -q 'HTTP 404' "$tmp/err"; then
-    permission=none
-  else
-    echo "trusted-threads: couldn't check $login's permission: $(cat "$tmp/err")" >&2
-    exit 1
+  if ! permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq .permission 2>"$tmp/err")"; then
+    if ! grep -q 'HTTP 404' "$tmp/err"; then
+      echo "trusted-threads: couldn't check $login's permission: $(cat "$tmp/err")" >&2
+      exit 1
+    fi
+    continue
   fi
   case "$permission" in
     admin | maintain | write) trusted="$(jq -c --arg l "$login" '. + [$l]' <<<"$trusted")" ;;
@@ -122,9 +121,9 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
         + [$open_reviews[], ($new_bare_requests[] | select(.author.login | ok))
             | {kind: "review", author: .author.login, body, url}]
         + [$open_comments[] | {kind: "comment", author: .author.login, body, url}]
-        + ([$verdicts[] | select(.author.login | ok)] | if length > 0 then [last
+        + [[$verdicts[] | select(.author.login | ok)][-1:][]
             | select(.tally.sha == $pr.headRefOid and .tally.verdict == "changes-requested")
-            | {kind: "verdict", author: .author.login, body, url}] else [] end)
+            | {kind: "verdict", author: .author.login, body, url}]
       ),
       # Strangers'"'"' reviews and comments stay listed until a write user answers them.
       not_acted_on: (
