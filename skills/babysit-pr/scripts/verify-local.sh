@@ -51,21 +51,35 @@ if [[ "$(git rev-parse "$head_ref")" != "$sha" ]]; then
   exit 1
 fi
 
-# The first inline code span of each top-level item after `Before merging:`,
-# inside `## Verifying your work`, up to the next heading outside a fence. An
-# item without one comes out marked with \001, so it fails instead of being
-# skipped.
+# The commands of the one layout R14 accepts: the file's only
+# `## Verifying your work` heading, its only `Before merging:` line at column
+# 0 inside that section, then up to the next heading only blank lines,
+# `- ` items that start with a single-backtick code span (the command), and
+# lines indented by two or more spaces (skipped). Anything else comes out as
+# one line marked \001 (a line it can't read) or \002 (no such list), so the
+# run fails instead of misreading the file.
 commands=()
 while IFS= read -r command; do
   commands+=("$command")
 done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_ref:CLAUDE.md" | awk '
-  fence { if ($0 ~ ("^[[:space:]]*" fence)) fence = ""; next }
-  /^[[:space:]]*(```|~~~)/ { match($0, /(```|~~~)/); fence = substr($0, RSTART, 3); next }
-  /^##?#?#?#?#?([ \t]|$)/ { list = 0; section = ($0 ~ /^## Verifying your work[[:space:]]*$/); next }
-  section && /^Before merging:/ { list = 1; next }
-  list && /^([-*+]|[0-9]+[.)])[[:space:]]/ {
-    if (match($0, /`[^`]+`/)) print substr($0, RSTART + 1, RLENGTH - 2)
-    else print "\001" $0
+  { line[NR] = $0 }
+  /^## Verifying your work[[:space:]]*$/ { sections++; start = NR }
+  /^[[:space:]]*Before merging:/ { lists++; at = NR }
+  END {
+    if (!lists) exit
+    if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
+    for (i = start + 1; i < at; i++) if (line[i] ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
+    items = 0
+    for (i = at + 1; i <= NR; i++) {
+      l = line[i]
+      if (l ~ /^##?#?#?#?#?( |$)/) break
+      if (l ~ /^[ \t]*$/) continue
+      if (l ~ /^- `[^`]+`([^`]|$)/) { match(l, /`[^`]+`/); command[++items] = substr(l, RSTART + 1, RLENGTH - 2); continue }
+      if (items && l ~ /^  /) continue
+      print "\001" l
+      exit
+    }
+    for (i = 1; i <= items; i++) print command[i]
   }
 ')
 
@@ -74,7 +88,10 @@ if [[ ${#commands[@]} == 0 ]]; then
   exit 0
 fi
 for command in "${commands[@]}"; do
-  if [[ "$command" == $'\001'* ]]; then
+  if [[ "$command" == $'\002' ]]; then
+    post_status failure "can't find the Before merging list under ## Verifying your work"
+    exit 1
+  elif [[ "$command" == $'\001'* ]]; then
     post_status failure "can't read Before merging command: ${command#$'\001'}"
     exit 1
   elif [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then

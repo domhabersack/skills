@@ -277,6 +277,7 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Fix: replace the awk parser with a line-by-line reader: find the one `## Verifying your work` line and the one `Before merging:` line, check the second lies in the section at column 0, then classify every line up to the next heading as blank, item, indented or other. Print the item commands, or one failure line naming the first line it can't read.
     - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`, `README.md` (the `Before merging:` paragraph shows the accepted layout)
     - Example to copy: the `\001` failure marker in `skills/babysit-pr/scripts/verify-local.sh` (posts `failure`, runs nothing)
+    - As built: the reader is still one awk program, which keeps every line and classifies them in its `END` block; it prints `\002` for a list it can't find. Two existing tests changed with R14: "a ~~~ fence in the section" now expects the failure, and the `#28` line moved above `Before merging:`, where the section still accepts text.
     - Commits: `test(babysit-pr): reproduce Before merging layouts the parser misreads`, `fix(babysit-pr): accept one Before merging layout`
 
 24. Prove R3 and R6 live, and put the output in the PR.

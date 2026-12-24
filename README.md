@@ -60,7 +60,21 @@ These settings don't cover everything. Once you approve a PR's current head, Git
 
 Run `skills/babysit-pr/scripts/check-protection.sh <owner/repo> <branch>` from a clone to see what's missing. Rulesets on private repositories need GitHub Pro, Team or Enterprise. `/babysit-pr` also refuses PRs from forks and from authors without write access before the agent checks out their code.
 
-Some checks must pass before a merge but are too costly for CI, such as model-graded evals. List them under `Before merging:` in the `## Verifying your work` section of `CLAUDE.md`. `/babysit-pr` asks before running them. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
+Some checks must pass before a merge but are too costly for CI, such as model-graded evals. List them under `Before merging:` in the `## Verifying your work` section of `CLAUDE.md`, in this layout:
+
+````markdown
+Before merging:
+
+- `evals/run.sh babysit-pr` for every change to the skill. Lines indented
+  by two spaces continue the item and aren't run:
+
+  ```
+  $ evals/run.sh babysit-pr
+  PASS sonnet babysit-pr/plain: …
+  ```
+````
+
+The `Before merging:` line starts its own line, once in the file. Each command is the code span that starts a `- ` item. Anything else up to the next heading, such as a `*` marker, a fence that isn't indented, an HTML comment or a line of text, fails the run without running anything, so a list the script misreads can't pass. `/babysit-pr` asks before running them. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
 
 ```sh
 skills/babysit-pr/scripts/verify-local.sh 12
