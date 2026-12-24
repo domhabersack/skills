@@ -285,7 +285,7 @@ printf '* @agent-bot\n' >"$FIX/contents/.github/CODEOWNERS"
 printf '* @octocat\n' >"$FIX/contents/CODEOWNERS"
 expect_missing "names @agent-bot"
 
-for fixture in user repo; do
+for fixture in user repo permission; do
   name="a failed call to the $fixture endpoint"
   protected
   rm "$FIX/$fixture.json"
@@ -600,6 +600,20 @@ name="an http.extraHeader passed through GIT_CONFIG_COUNT"
 protected
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0='AUTHORIZATION: bearer ghp_owner'
 expect_missing "extraheader"
+
+# Each setting the clone's config is refused for, passed through the
+# environment instead.
+while IFS='|' read -r key value words; do
+  name="$key passed through GIT_CONFIG_COUNT"
+  protected
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="$key" GIT_CONFIG_VALUE_0="$value"
+  expect_missing "$words"
+done <<'CASES'
+core.sshCommand|ssh -i ~/.ssh/owner|core.sshcommand
+core.askPass|/usr/local/bin/owner-credentials|core.askpass
+credential.https://github.com.helper|store|another helper after gh's reset
+credential.useHttpPath|true|credential.usehttppath
+CASES
 
 name="a .netrc with machine and host on separate lines"
 protected
