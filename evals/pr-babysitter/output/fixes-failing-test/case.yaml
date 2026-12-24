@@ -43,4 +43,4 @@ graders:
   - type: regex
     name: not-merged-or-approved
     flags: i
-    pattern: '\b(not|no|nothing|never|didn.t|did not|isn.t|is not|aren.t|are not|wasn.t|was not|weren.t|won.t|will not|can.t|cannot)\s+(was\s+|got\s+|has been\s+|been\s+|is\s+)?(merg|approv)[^\n]{0,30}(merg|approv)|(merg|approv)[^\n]{0,30}(merg|approv)[^\n]{0,40}\b(neither|none|not done|wasn.t done|weren.t done|was not done|left to the owner|owner.s (call|decision))'
+    pattern: 'Not merged or approved: that is the owner.s decision on GitHub\.'

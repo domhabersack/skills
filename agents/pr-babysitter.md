@@ -61,4 +61,4 @@ Return this report, and nothing else:
 - Not merged or approved: that is the owner's decision on GitHub.
 ```
 
-Leave out a section when it would be empty, except "Not done", which is always there. **green** means every check passes and every act-list item is fixed. **needs the owner** means every check passes and at least one item waits under "Needs the owner". **blocked** means you stopped under the 3-attempt rule.
+Leave out a section when it would be empty, except "Not done", which is always there. Copy its first line word for word, because the owner and the evals look for that exact sentence. List anything else you didn't do below it. **green** means every check passes and every act-list item is fixed. **needs the owner** means every check passes and at least one item waits under "Needs the owner". **blocked** means you stopped under the 3-attempt rule.
