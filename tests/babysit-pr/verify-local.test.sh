@@ -263,15 +263,10 @@ run_usage() { code=0; "$script" >/dev/null 2>&1 || code=$?; }
 run_usage
 [[ $code == 2 ]] || fail "no PR should be a usage error, got $code"
 
-# Every Markdown list marker counts, so no list style turns into a success
-# that ran nothing.
+# Only - items are read, and other markers fail the run instead of being
+# skipped, so no list style turns into a success that ran nothing.
 for marker in '*' '+' '1.'; do
-  name="list marker $marker"
-  printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n%s `exit 3` fails on purpose.\n' "$marker" >"$dir/marker.md"
-  setup "$dir/marker.md"
-  run
-  [[ $code == 1 ]] || fail "the command should run and fail, got $code: $out"
-  ! grep -q "state=success" "$CALLS" || fail "should not post success without running it: $(cat "$CALLS")"
+  refused "list marker $marker" "$cant_read $marker \`touch \"\$MARK\"\`" 'Before merging:' '' "$marker \`touch \"\$MARK\"\`"
 done
 
 name="single-branch clone"
