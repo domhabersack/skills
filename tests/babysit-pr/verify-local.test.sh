@@ -4,7 +4,8 @@
 # statuses and comments it is asked to post.
 set -euo pipefail
 
-script="$(cd "$(dirname "$0")/../.." && pwd)/skills/babysit-pr/scripts/verify-local.sh"
+repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
+script="$repo_root/skills/babysit-pr/scripts/verify-local.sh"
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
 
@@ -154,16 +155,65 @@ grep -q "^status $sha .*state=failure.*description=placeholder in Before merging
 [[ ! -e "$MARK" ]] || fail "should run nothing"
 
 name="a #28 line in the section"
-printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n#28 replaces this list.\n\n- `touch "$MARK"`\n' >"$dir/issue-ref.md"
+printf '# Repo\n\n## Verifying your work\n\n#28 replaces this list.\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/issue-ref.md"
 setup "$dir/issue-ref.md"
 run
 [[ $code == 0 && -e "$MARK" ]] || fail "a line starting with # but no space isn't a heading, so the command should run, got $code: $out"
 
-name="a ~~~ fence in the section"
-printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n~~~\n# an example\n```\n~~~\n\n- `touch "$MARK"`\n' >"$dir/tilde.md"
-setup "$dir/tilde.md"
+name="this repository's CLAUDE.md"
+setup "$repo_root/CLAUDE.md"
 run
-[[ $code == 0 && -e "$MARK" ]] || fail "the # line is inside a ~~~ fence, so the command should run, got $code: $out"
+[[ $code == 1 ]] || fail "should fail on the placeholder, got $code: $out"
+grep -q "^status $sha .*state=failure.*description=placeholder in Before merging command: evals/run.sh <skill or agent>\.\.\.$" "$CALLS" ||
+  fail "should read its one command, with the indented fence under it skipped: $(cat "$CALLS")"
+
+# refused <case> <description> <line>...: a CLAUDE.md with the lines under
+# its Verifying your work heading posts failure with the description and runs
+# nothing.
+refused() {
+  name="$1"
+  local want="$2"
+  shift 2
+  printf '%s\n' '# Repo' '' '## Verifying your work' '' "$@" >"$dir/refused.md"
+  setup "$dir/refused.md"
+  run
+  [[ $code == 1 ]] || fail "should fail, got $code: $out"
+  grep -qF "state=failure -f context=local-verification -f description=$want" "$CALLS" ||
+    fail "should post failure \"$want\": $(cat "$CALLS")"
+  [[ ! -e "$MARK" ]] || fail "should run nothing"
+}
+cant_read="can't read Before merging command:"
+cant_find="can't find the Before merging list under ## Verifying your work"
+
+refused "a fence at column 0" "$cant_read \`\`\`\`" 'Before merging:' '' '- `touch "$MARK"`' '' '````' '```sh' '- `true`' '````'
+refused "an item indented by one space" "$cant_read  - \`touch \"\$MARK\"\`" 'Before merging:' '' ' - `touch "$MARK"`'
+refused "an item indented by two spaces" "$cant_read   - \`touch \"\$MARK\"\`" 'Before merging:' '' '  - `touch "$MARK"`'
+refused "an empty marker" "$cant_read -" 'Before merging:' '' '-' '  `touch "$MARK"`'
+refused "a star marker" "$cant_read * \`true\`" 'Before merging:' '' '- `touch "$MARK"`' '* `true`'
+refused "a tab-indented line" "$cant_read "$'\t'"more" 'Before merging:' '' '- `touch "$MARK"`' $'\tmore'
+refused "an item inside an HTML comment" "$cant_read <!--" 'Before merging:' '' '<!--' '- `touch "$MARK"`' '-->'
+refused "a setext heading" "$cant_read Other" 'Before merging:' '' '- `touch "$MARK"`' '' 'Other' '-----' '' '- `true`'
+refused "text after the list" "$cant_read Then ask." 'Before merging:' '' '- `touch "$MARK"`' 'Then ask.'
+refused "a double-backtick code span" "$cant_read - \`\`touch \"\$MARK\"\`\`" 'Before merging:' '' '- ``touch "$MARK"``'
+refused "a code span with a double backtick inside" "$cant_read - \`touch \"\$MARK\"\`\` x\`" 'Before merging:' '' '- `touch "$MARK"`` x`'
+refused "a tilde fence" "$cant_read ~~~" 'Before merging:' '' '~~~' '# an example' '~~~' '' '- `touch "$MARK"`'
+refused "two Before merging lines" "$cant_find" 'Before merging:' '' '- `touch "$MARK"`' '' 'Before merging:' '' '- `true`'
+refused "a Before merging line outside the section" "$cant_find" 'Run the tests.' '' '## Other' '' 'Before merging:' '' '- `touch "$MARK"`'
+refused "an indented Before merging line" "$cant_find" '  Before merging:' '' '- `touch "$MARK"`'
+
+name="a closing-hashes heading"
+printf '# Repo\n\n## Verifying your work ##\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/closing.md"
+setup "$dir/closing.md"
+run
+[[ $code == 1 && ! -e "$MARK" ]] || fail "should fail and run nothing, got $code: $out"
+grep -qF "description=$cant_find" "$CALLS" || fail "should post \"$cant_find\": $(cat "$CALLS")"
+
+name="two Verifying your work sections"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n\n## Verifying your work\n' >"$dir/twice.md"
+setup "$dir/twice.md"
+run
+[[ $code == 1 && ! -e "$MARK" ]] || fail "should fail and run nothing, got $code: $out"
+grep -qF "description=$cant_find" "$CALLS" || fail "should post \"$cant_find\": $(cat "$CALLS")"
 
 name="a wrapped list item"
 printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- Run the evals, with\n  `exit 3`\n- `touch "$MARK"`\n' >"$dir/wrapped.md"
