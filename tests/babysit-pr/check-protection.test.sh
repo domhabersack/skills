@@ -121,7 +121,7 @@ JSON
   # What gh auth setup-git writes.
   for host in github.com gist.github.com; do
     clone config --add "credential.https://$host.helper" ''
-    clone config --add "credential.https://$host.helper" '!/opt/homebrew/bin/gh auth git-credential'
+    clone config --add "credential.https://$host.helper" "!$dir/bin/gh auth git-credential"
   done
   unset GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
   export HOME="$dir/home"
@@ -523,7 +523,7 @@ name="an HTTPS helper before gh's"
 protected
 clone config --unset-all credential.https://github.com.helper
 clone config --add credential.https://github.com.helper store
-clone config --add credential.https://github.com.helper '!/opt/homebrew/bin/gh auth git-credential'
+clone config --add credential.https://github.com.helper "!$dir/bin/gh auth git-credential"
 expect_missing "git push"
 
 name="an HTTPS origin whose repository path has its own credential helper"
@@ -630,13 +630,40 @@ protected
 clone config --unset-all credential.https://github.com.helper
 clone config --add credential.helper store
 clone config --add credential.https://gist.github.com.helper ''
-clone config --add credential.https://github.com.helper '!/opt/homebrew/bin/gh auth git-credential'
+clone config --add credential.https://github.com.helper "!$dir/bin/gh auth git-credential"
 expect_missing "git push"
 
 name="credential.useHttpPath"
 protected
 clone config credential.useHttpPath true
 expect_missing "credential.usehttppath"
+
+# github_helper <value>: gh's reset for github.com, then <value> as its helper.
+github_helper() {
+  clone config --unset-all credential.https://github.com.helper
+  clone config --add credential.https://github.com.helper ''
+  clone config --add credential.https://github.com.helper "$1"
+}
+
+name="gh's helper as a bare gh"
+protected
+github_helper '!gh auth git-credential'
+run
+[[ $code == 0 ]] || fail "should pass, got $code: $out"
+
+for value in '!GH_TOKEN=ghp_owner gh auth git-credential' "!GH_CONFIG_DIR=/tmp/owner $dir/bin/gh auth git-credential" \
+  '!f() { cat ~/owner-token; }; f; : gh auth git-credential' "!$dir/bin/gh auth git-credential; true" \
+  '!/tmp/owner/gh auth git-credential'; do
+  name="a helper of $value"
+  protected
+  github_helper "$value"
+  expect_missing "git push"
+done
+
+name="a plain credential.helper after the reset"
+protected
+clone config --add credential.helper store
+expect_missing "git push"
 
 name="a login that isn't a string"
 protected
