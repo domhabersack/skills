@@ -259,6 +259,33 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Files: `README.md` "Merge gate and local verification": the push step lists exactly what the check accepts (one push URL, no `~/.netrc`, no SSH or askpass overrides, `gh auth setup-git` as the only HTTPS helper); the `local-verification` paragraph says the owner's review of the diff is the gate, and that `verify-local.sh` on an agent's PR runs the agent's code with the runner's credentials, so it runs in the agent's environment or after reading the diff.
     - Commit: `docs: name the one push setup babysit-pr accepts`
 
+21. Match gh's helper by its exact value (R10 as revised after the ninth review).
+    - Test first: `check-protection.test.sh` cases "a helper with an environment assignment" (`!GH_TOKEN=x gh auth git-credential`), "a helper with a command before it" (`!f(){ :; }; : gh auth git-credential`), "a helper with a command after it", "a gh at another path", and "a plain credential.helper after the reset", each exiting 1; and `!gh auth git-credential` and `!$(command -v gh) auth git-credential` exiting 0.
+    - Fix: in the `credential.https://github.com.helper` branch, compare the value with `!gh auth git-credential` and `!$(command -v gh) auth git-credential` for equality instead of the `*'gh auth git-credential'` pattern.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+    - Example to copy: the `credential.https://github.com.helper` case in `skills/babysit-pr/scripts/check-protection.sh`
+    - Commits: `test(babysit-pr): reproduce helpers that only end in gh's`, `fix(babysit-pr): accept gh's helper only by its exact value`
+
+22. Cover the AC1 cases the ninth review found untested (R10).
+    - Test first: cases for `core.sshCommand`, `core.askPass`, a helper after the reset and `credential.useHttpPath`, each passed through `GIT_CONFIG_COUNT`, and a failing `collaborators/<login>/permission` call. They test code that exists, so they pass when added; each is first run against a copy of the script with that check removed, to see it fail.
+    - Files: `tests/babysit-pr/check-protection.test.sh`
+    - Example to copy: the "an extraheader through GIT_CONFIG_COUNT" case in `tests/babysit-pr/check-protection.test.sh`
+    - Commit: `test(babysit-pr): cover config passed through the environment`
+
+23. Accept one plain `Before merging:` layout (R14 as revised).
+    - Test first: `verify-local.test.sh` cases for this repository's `CLAUDE.md` (one command) and each layout AC3 lists as refused, from the ninth review's tests where they exist. The refused ones post `failure` and run nothing.
+    - Fix: replace the awk parser with a line-by-line reader: find the one `## Verifying your work` line and the one `Before merging:` line, check the second lies in the section at column 0, then classify every line up to the next heading as blank, item, indented or other. Print the item commands, or one failure line naming the first line it can't read.
+    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`, `README.md` (the `Before merging:` paragraph shows the accepted layout)
+    - Example to copy: the `\001` failure marker in `skills/babysit-pr/scripts/verify-local.sh` (posts `failure`, runs nothing)
+    - Commits: `test(babysit-pr): reproduce Before merging layouts the parser misreads`, `fix(babysit-pr): accept one Before merging layout`
+
+24. Prove R3 and R6 live, and put the output in the PR.
+    - Test first: none: no behavior change.
+    - On a scratch repository set up as in Proof, run `/babysit-pr` on a PR with the threads AC5 lists, then post `local-verification` `success` from the owner's account and run it again (AC7). The commands, `gh pr view <n> --json reviewThreads` and the agent's report go in the PR, under the SHA they ran at. Replace the "Live … at bb7ee32" bullet and the eval summary with pasted output.
+    - Commit: none
+
+After step 24, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output. Steps 21 and 23 change scripts inside `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
+
 After step 20, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output, the eighth review's fixes with their failing tests, and a Changes and AC1 section that match the head. Steps 17 to 19 change scripts inside `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
 After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- npx skills add . --list`, and put the output in the PR. Then do the live checks under Proof. `evals/run.sh babysit-pr pr-babysitter` runs only when the owner asks (CLAUDE.md).
@@ -281,6 +308,7 @@ After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- n
 - `pr-labels.sh` moves → `tests/babysit-pr/pr-labels.test.sh`; `PASS tests/babysit-pr/pr-labels.test.sh`
 - A scratch PR with a write-access comment, a non-write comment, and a failing lint ends green, with the write thread replied to and resolved, the other listed and untouched, and the PR not merged → manual run of `/babysit-pr #<n>`. Then `gh pr view <n> --json state,statusCheckRollup,reviewThreads` shows `OPEN`, every check `SUCCESS`, and the write thread `isResolved: true`. The trust filter is also covered by `tests/babysit-pr/trusted-threads.test.sh`.
 - Asks before local verification, and on "no" posts nothing → the same manual run, answering no. `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '.[].context'` has no `local-verification`.
+- A thread the agent disagrees with gets its reasons and stays open, and a `local-verification` `success` from another account isn't ready → step 24's live run; `gh pr view <n> --json reviewThreads` and the agent's report in the PR
 - `verify-local.sh` by hand posts `success` and a comment → run it on the scratch PR in a scratch repo whose `CLAUDE.md` has `Before merging:` with `` `true` ``. The PR's checks show `local-verification` for the head SHA.
 - `babysit-pr` trigger evals and `pr-babysitter` output evals pass on Sonnet and Opus → `evals/run.sh babysit-pr pr-babysitter`, run by the owner, ends in `PASS` lines for both models
 - `tests/run.sh`, `claude plugin validate .`, and `npx skills add . --list` (7 skills) pass → their output in the PR description
