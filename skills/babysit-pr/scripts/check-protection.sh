@@ -185,7 +185,9 @@ done
 # included: "key\nvalue\0", with the key lowercased except for a URL in it.
 # The credential entries must be helpers, then the github.com reset that
 # clears them, then only gh's helper (and gist.github.com's, which github.com
-# never uses).
+# never uses). gh's helper is exactly what gh auth setup-git writes: the
+# path of the gh that ran it, or a bare gh.
+gh_path="$(command -v gh)"
 reset=no
 gh_helper=no
 while IFS= read -r -d '' entry; do
@@ -201,7 +203,7 @@ while IFS= read -r -d '' entry; do
       if [[ -z "$value" ]]; then
         reset=yes
         gh_helper=no
-      elif [[ "$reset" == yes && "$value" == *'gh auth git-credential' ]]; then
+      elif [[ "$reset" == yes && ("$value" == '!gh auth git-credential' || "$value" == "!$gh_path auth git-credential") ]]; then
         gh_helper=yes
       elif [[ "$reset" == yes ]]; then
         missing+=("$push: $key is set to another helper after gh's reset; remove it")
