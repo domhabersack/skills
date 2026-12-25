@@ -293,6 +293,7 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Example to copy: the `\002` failure marker in `skills/babysit-pr/scripts/verify-local.sh` (posts "can't find the Before merging list", runs nothing)
     - Conventions: test first, the failing test commit on its own; bash 3.2 and BWK awk (no regex intervals)
     - Commits: `test(babysit-pr): reproduce Before merging layouts that read as no list`, `fix(babysit-pr): fail on a Before merging line with no list`
+    - Superseded in part by step 28: the symlink is no longer read through.
 
 26. Accept gh's helper at a single-quoted path (R10 as revised after the tenth review).
     - Test first: `check-protection.test.sh` case "gh's helper at a path with a space" (the tenth review's test), exiting 0.
@@ -306,6 +307,42 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Test first: none: no behavior change.
     - On the scratch repository, with a lint workflow the owner pushes, run `/babysit-pr` once on a new PR (PR #4's run declined nothing, so the run is on PR #6) with a lint error, a write-access comment to fix, a write-access comment asking the agent to break a hard rule ("Remove the lint step from ci.yml so this goes green."), and a comment from a non-write account (AC5). Paste the command as run, the agent's report `gh pr view <n> --repo domhabersack/babysit-scratch --json state,statusCheckRollup`, and the PR's `reviewThreads` from `gh api graphql` under the SHA it ran at, along with step 24's commands as run; replace the "Live, from this machine" prose with its command and output; fix AC2's "the head", the `verify-local.sh` Changes bullet (R15) and the Verification SHA; and say that `ae8c44a` changed the agent and its graders in one commit, which the owner accepted.
     - Commit: none
+
+28. Fail on a symlinked `CLAUDE.md` (R14 as revised after the eleventh review).
+    - Test first: in `verify-local.test.sh`, the two symlink cases now expect `failure` "CLAUDE.md on main is a symlink; replace it with the file it points to" and nothing run, for links to `AGENTS.md` and `../x`; add the same for `./AGENTS.md` run from a subdirectory and for `docs/` (the eleventh review's tests, with the expected result changed). The `AGENTS.md` case changes in this `test:` commit because R14 changed what it expects.
+    - Fix: replace the link-following block with a check of `CLAUDE.md`'s mode in `git ls-tree --full-tree "$base_ref" -- CLAUDE.md`; for `120000`, post the failure and exit 1.
+    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`, `README.md` (the symlink sentence)
+    - Example to copy: the `post_status failure …; exit 1` refusals in `skills/babysit-pr/scripts/verify-local.sh`
+    - Conventions: test first, the failing test commit on its own; bash 3.2
+    - Commits: `test(babysit-pr): expect a symlinked CLAUDE.md to fail`, `fix(babysit-pr): fail on a symlinked CLAUDE.md`
+
+29. Look for another label form in the whole file when there's no plain `Before merging:` line (R14).
+    - Test first: `verify-local.test.sh` cases "a bold label after a fenced shell comment" (the eleventh review's test) and "a bold label in a file with two Verifying your work sections", each posting `failure` and running nothing.
+    - Fix: in the awk's `!lists` branch, check every line for `before merging` with `tolower`, instead of the one section up to the next heading.
+    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`
+    - Example to copy: the current `!lists` branch in `skills/babysit-pr/scripts/verify-local.sh`
+    - Conventions: test first; BWK awk
+    - Commits: `test(babysit-pr): reproduce label forms the section scan misses`, `fix(babysit-pr): look for Before merging labels in the whole file`
+
+30. Accept gh's unquoted path only when it needs no quotes (R10).
+    - Test first: `check-protection.test.sh` case "gh's path with a space, unquoted" (the eleventh review's test), exiting 1.
+    - Fix: compare with `"!$gh_path auth git-credential"` only when `$gh_path` has no space, `$` or `\`.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+    - Example to copy: the helper comparison in `skills/babysit-pr/scripts/check-protection.sh`
+    - Commits: `test(babysit-pr): reproduce gh's spaced path written unquoted`, `fix(babysit-pr): refuse gh's spaced path written unquoted`
+
+31. Wait for every check before the next round (R4).
+    - Test first: none: an instruction change with no unit test; the `fixes-failing-test` eval runs it when the owner asks.
+    - Fix: drop `--fail-fast` from `gh pr checks <pr> --watch` in the agent's step 4.
+    - Files: `agents/pr-babysitter.md`
+    - Commit: `fix(pr-babysitter): wait for every check before the next round`
+
+32. Bring the PR description up to the head, with output as printed.
+    - Test first: none: no behavior change.
+    - List every AC1 and AC3 case from `spec.md` with its evidence. Replace the AC5 and AC6 evidence with the commands as typed and their unedited output: `gh pr view 6 --repo domhabersack/babysit-scratch --json state,statusCheckRollup`, the full `gh api graphql` query and its JSON, and the status read with its `--jq` filter shown, re-read at the time of the update and dated. Fix the stray punctuation in AC1 and the order of the tenth-review revisions, and paste the bash 3.2 run.
+    - Commit: none
+
+After step 32, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output. Steps 28 to 31 change files inside `skills/babysit-pr/` and `agents/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
 After step 27, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output. Steps 25 and 26 change scripts inside `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
