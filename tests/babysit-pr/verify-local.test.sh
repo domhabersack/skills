@@ -320,6 +320,13 @@ refused "a bold Before merging label" "$cant_read **Before merging:**" '**Before
 refused "a Before merging heading" "$cant_read ### Before merging" '### Before merging' '' '- `touch "$MARK"`'
 refused "a Before merging label with a comma" "$cant_read Before merging, run:" 'Before merging, run:' '' '- `touch "$MARK"`'
 
+# With no Before merging: line, a label in another form fails wherever it is:
+# a # comment in a fence or a second section mustn't hide it.
+refused "a bold label after a fenced shell comment" "$cant_read **Before merging:**" \
+  '```sh' '# run the unit tests' 'npm test' '```' '' '**Before merging:**' '' '- `touch "$MARK"`'
+refused "a bold label in a file with two Verifying your work sections" "$cant_read **Before merging:**" \
+  'Run the tests.' '' '## Verifying your work' '' '**Before merging:**' '' '- `touch "$MARK"`'
+
 # symlinked <case> <target> [subdirectory]: like setup, but the base branch's
 # CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
 # lists touch "$MARK"; runs the script from the subdirectory, if given.
