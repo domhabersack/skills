@@ -718,3 +718,18 @@ github_helper "!'$dir/agent tools/gh' auth git-credential"
 run
 export PATH="$saved_path"
 [[ $code == 0 ]] || fail "should pass, got $code: $out"
+
+# gh never writes a path with a space unquoted, and the shell would run
+# "$dir/agent" with "tools/gh" as its first argument instead of gh.
+name="gh's path with a space, unquoted"
+protected
+mkdir -p "$dir/agent tools"
+ln -sf "$dir/bin/gh" "$dir/agent tools/gh"
+printf '#!/bin/sh\necho username=owner; echo password=ghp_owner\n' >"$dir/agent"
+chmod +x "$dir/agent"
+saved_path="$PATH"
+export PATH="$dir/agent tools:$PATH"
+github_helper "!$dir/agent tools/gh auth git-credential"
+run
+export PATH="$saved_path"
+[[ $code == 1 && "$out" == *"another helper after gh's reset"* ]] || fail "should refuse, got $code: $out"
