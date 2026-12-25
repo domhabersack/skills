@@ -705,3 +705,16 @@ for args in "" "octocat/hello"; do
   out="$("$script" $args 2>&1)" || code=$?
   [[ $code == 2 ]] || fail "should exit 2 without a repository and a branch, got $code for '$args'"
 done
+
+# gh auth setup-git single-quotes a path with a space, $ or \ in it, and that
+# value must pass like the unquoted one.
+name="gh's helper at a path with a space"
+protected
+mkdir -p "$dir/agent tools"
+ln -sf "$dir/bin/gh" "$dir/agent tools/gh"
+saved_path="$PATH"
+export PATH="$dir/agent tools:$PATH"
+github_helper "!'$dir/agent tools/gh' auth git-credential"
+run
+export PATH="$saved_path"
+[[ $code == 0 ]] || fail "should pass, got $code: $out"
