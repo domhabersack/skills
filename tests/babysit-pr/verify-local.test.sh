@@ -320,27 +320,33 @@ refused "a bold Before merging label" "$cant_read **Before merging:**" '**Before
 refused "a Before merging heading" "$cant_read ### Before merging" '### Before merging' '' '- `touch "$MARK"`'
 refused "a Before merging label with a comma" "$cant_read Before merging, run:" 'Before merging, run:' '' '- `touch "$MARK"`'
 
-# symlinked <case> <target>: like setup, but the base branch's CLAUDE.md is a
-# symlink to <target>, with an AGENTS.md that lists touch "$MARK".
+# symlinked <case> <target> [subdirectory]: like setup, but the base branch's
+# CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
+# lists touch "$MARK"; runs the script from the subdirectory, if given.
 symlinked() {
   name="$1"
   printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/agents.md"
   setup "$dir/agents.md"
   local origin="$dir/$name/origin"
+  mkdir -p "$origin/docs"
   cp "$dir/agents.md" "$origin/AGENTS.md"
-  ln -sf "$2" "$origin/CLAUDE.md"
+  cp "$dir/agents.md" "$origin/docs/AGENTS.md"
+  ln -sfn "$2" "$origin/CLAUDE.md"
   g -C "$origin" add -A
   g -C "$origin" commit -q -m "chore: share the agent instructions"
+  if [[ -n "${3:-}" ]]; then
+    mkdir -p "$3"
+    cd "$3"
+  fi
   run
 }
 
-# Many repositories keep CLAUDE.md as a symlink to AGENTS.md. git show prints
-# the link's target, not the file, so the list is read from the target.
-symlinked "a CLAUDE.md symlinked to AGENTS.md" AGENTS.md
-[[ $code == 0 && -e "$MARK" ]] || fail "should run the command in AGENTS.md, got $code: $out"
-grep -q "state=success" "$CALLS" || fail "should post success: $(cat "$CALLS")"
-
-symlinked "a CLAUDE.md symlinked outside the tree" ../x
-[[ $code == 1 && ! -e "$MARK" ]] || fail "should fail and run nothing, got $code: $out"
-grep -qF "description=can't read CLAUDE.md on main: it links to ../x" "$CALLS" ||
-  fail "should post the link failure: $(cat "$CALLS")"
+# A symlinked CLAUDE.md fails whatever it points to, so the file /babysit-pr
+# shows the owner is the file the script reads (R14).
+for link in AGENTS.md './AGENTS.md|src' docs/ ../x; do
+  IFS='|' read -r target subdirectory <<<"$link"
+  symlinked "a CLAUDE.md symlinked to $link" "$target" "$subdirectory"
+  [[ $code == 1 && ! -e "$MARK" ]] || fail "should fail and run nothing, got $code: $out"
+  grep -qF "description=CLAUDE.md on main is a symlink; replace it with the file it points to" "$CALLS" ||
+    fail "should post the symlink failure: $(cat "$CALLS")"
+done
