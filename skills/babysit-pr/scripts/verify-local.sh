@@ -51,9 +51,24 @@ if [[ "$(git rev-parse "$head_ref")" != "$sha" ]]; then
   exit 1
 fi
 
+# CLAUDE.md may be a symlink to a file in the same tree, such as AGENTS.md.
+# git show would print the link's text, so read the file it points to, and
+# fail on a link that leaves the tree or doesn't point to a file.
+claude_md=CLAUDE.md
+read -r mode _ object _ < <(git ls-tree --full-tree "$base_ref" -- CLAUDE.md) || true
+if [[ "${mode:-}" == 120000 ]]; then
+  target="$(git cat-file blob "$object")"
+  read -r target_mode _ < <(git ls-tree --full-tree "$base_ref" -- "$target") || true
+  if [[ "$target" == /* || "/$target/" == */../* || ("${target_mode:-}" != 100644 && "${target_mode:-}" != 100755) ]]; then
+    post_status failure "can't read CLAUDE.md on $base: it links to $target"
+    exit 1
+  fi
+  claude_md="$target"
+fi
+
 # The commands of the one layout R14 accepts: the file's only
-# `## Verifying your work` heading, its only `Before merging:` line at column
-# 0 inside that section, then up to the next heading only blank lines,
+# `## Verifying your work` heading, its only line reading exactly
+# `Before merging:` at column 0 inside that section, with at least one item, then up to the next heading only blank lines,
 # `- ` items that start with a single-backtick code span (the command), and
 # lines indented by two or more spaces (skipped). Anything else comes out as
 # one line marked \001 (a line it can't read) or \002 (no such list), so the
@@ -61,14 +76,23 @@ fi
 commands=()
 while IFS= read -r command; do
   commands+=("$command")
-done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_ref:CLAUDE.md" | awk '
+done < <(git cat-file -e "$base_ref:$claude_md" 2>/dev/null && git show "$base_ref:$claude_md" | awk '
   { line[NR] = $0 }
   /^## Verifying your work[[:space:]]*$/ { sections++; start = NR }
   /^[[:space:]]*Before merging:/ { lists++; at = NR }
   END {
-    if (!lists) exit
+    # With no Before merging: line, a label in another form still names a
+    # list, so it fails instead of reading as no checks.
+    if (!lists) {
+      for (i = start + 1; sections == 1 && i <= NR; i++) {
+        if (tolower(line[i]) ~ /before merging/) { print "\001" line[i]; exit }
+        if (line[i] ~ /^##?#?#?#?#?( |$)/) break
+      }
+      exit
+    }
     if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
     for (i = start + 1; i < at; i++) if (line[i] ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
+    if (line[at] !~ /^Before merging:[[:space:]]*$/) { print "\001" line[at]; exit }
     items = 0
     for (i = at + 1; i <= NR; i++) {
       l = line[i]
@@ -79,6 +103,7 @@ done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_re
       print "\001" l
       exit
     }
+    if (!items) { print "\002"; exit }
     for (i = 1; i <= items; i++) print command[i]
   }
 ')
