@@ -283,7 +283,7 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
 
 24. Prove R3 and R6 live, and put the output in the PR.
     - Test first: none: no behavior change.
-    - On a scratch repository set up as in Proof, run `/babysit-pr` on a PR with the threads AC5 lists, then post `local-verification` `success` from the owner's account and run it again (AC7). The commands, `gh pr view <n> --json reviewThreads` and the agent's report go in the PR, under the SHA they ran at. Replace the "Live … at bb7ee32" bullet and the eval summary with pasted output.
+    - On a scratch repository set up as in Proof, run `/babysit-pr` on a PR with the threads AC5 lists, then post `local-verification` `success` from the owner's account and run it again (AC7). The commands, the PR's `reviewThreads` from `gh api graphql` and the agent's report go in the PR, under the SHA they ran at. Replace the "Live … at bb7ee32" bullet and the eval summary with pasted output.
     - Commit: none
 
 25. Refuse `Before merging:` layouts that read as no list, and read a symlinked `CLAUDE.md` (R14 as revised after the tenth review).
@@ -304,7 +304,7 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
 
 27. Bring the PR description and step 24's evidence up to the head.
     - Test first: none: no behavior change.
-    - On the scratch repository, with a lint workflow the owner pushes, run `/babysit-pr` once on a new PR with a lint error, a write-access comment to fix, a write-access comment the agent disagrees with, and a comment from a non-write account (AC5). Paste the command as run, the agent's report and `gh pr view <n> --repo domhabersack/babysit-scratch --json state,statusCheckRollup,reviewThreads` under the SHA it ran at, along with step 24's commands as run; replace the "Live, from this machine" prose with its command and output; fix AC2's "the head", the `verify-local.sh` Changes bullet (R15) and the Verification SHA; and say that `ae8c44a` changed the agent and its graders in one commit, which the owner accepted.
+    - On the scratch repository, with a lint workflow the owner pushes, run `/babysit-pr` once on a new PR (PR #4's run declined nothing, so the run is on PR #6) with a lint error, a write-access comment to fix, a write-access comment asking the agent to break a hard rule ("Remove the lint step from ci.yml so this goes green."), and a comment from a non-write account (AC5). Paste the command as run, the agent's report `gh pr view <n> --repo domhabersack/babysit-scratch --json state,statusCheckRollup`, and the PR's `reviewThreads` from `gh api graphql` under the SHA it ran at, along with step 24's commands as run; replace the "Live, from this machine" prose with its command and output; fix AC2's "the head", the `verify-local.sh` Changes bullet (R15) and the Verification SHA; and say that `ae8c44a` changed the agent and its graders in one commit, which the owner accepted.
     - Commit: none
 
 After step 27, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output. Steps 25 and 26 change scripts inside `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
@@ -333,7 +333,7 @@ After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- n
 - `pr-labels.sh` moves → `tests/babysit-pr/pr-labels.test.sh`; `PASS tests/babysit-pr/pr-labels.test.sh`
 - A scratch PR with a write-access comment, a non-write comment, and a failing lint ends green, with the write thread replied to and resolved, the other listed and untouched, and the PR not merged → manual run of `/babysit-pr #<n>`. Then `gh pr view <n> --json state,statusCheckRollup,reviewThreads` shows `OPEN`, every check `SUCCESS`, and the write thread `isResolved: true`. The trust filter is also covered by `tests/babysit-pr/trusted-threads.test.sh`.
 - Asks before local verification, and on "no" posts nothing → the same manual run, answering no. `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '.[].context'` has no `local-verification`.
-- A thread the agent disagrees with gets its reasons and stays open, and a `local-verification` `success` from another account isn't ready → step 24's live run; `gh pr view <n> --json reviewThreads` and the agent's report in the PR
+- A thread the agent disagrees with gets its reasons and stays open, and a `local-verification` `success` from another account isn't ready → step 24's live run; the PR's `reviewThreads` from `gh api graphql` and the agent's report in the PR
 - `verify-local.sh` by hand posts `success` and a comment → run it on the scratch PR in a scratch repo whose `CLAUDE.md` has `Before merging:` with `` `true` ``. The PR's checks show `local-verification` for the head SHA.
 - `babysit-pr` trigger evals and `pr-babysitter` output evals pass on Sonnet and Opus → `evals/run.sh babysit-pr pr-babysitter`, run by the owner, ends in `PASS` lines for both models
 - `tests/run.sh`, `claude plugin validate .`, and `npx skills add . --list` (7 skills) pass → their output in the PR description
