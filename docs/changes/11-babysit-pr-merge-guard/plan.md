@@ -278,13 +278,36 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Fix: replace the awk parser with a line-by-line reader: find the one `## Verifying your work` line and the one `Before merging:` line, check the second lies in the section at column 0, then classify every line up to the next heading as blank, item, indented or other. Print the item commands, or one failure line naming the first line it can't read.
     - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`, `README.md` (the `Before merging:` paragraph shows the accepted layout)
     - Example to copy: the `\001` failure marker in `skills/babysit-pr/scripts/verify-local.sh` (posts `failure`, runs nothing)
-    - As built: the reader is still one awk program, which keeps every line and classifies them in its `END` block; it prints `\002` for a list it can't find. Two existing tests changed with R14: "a ~~~ fence in the section" now expects the failure, and the `#28` line moved above `Before merging:`, where the section still accepts text.
-    - Commits: `test(babysit-pr): reproduce Before merging layouts the parser misreads`, `fix(babysit-pr): accept one Before merging layout`
+    - As built: the reader is still one awk program, which keeps every line and classifies them in its `END` block; it prints `\002` for a list it can't find. Three existing tests changed with R14: "a ~~~ fence in the section" now expects the failure, the `#28` line moved above `Before merging:`, where the section still accepts text, and the `*`, `+` and `1.` marker cases expect the refusal (`3d561eb`, after the fix, because they still passed for the old reason).
+    - Commits: `test(babysit-pr): reproduce Before merging layouts the parser misreads`, `fix(babysit-pr): accept one Before merging layout`, `test(babysit-pr): expect other list markers to be refused`
 
 24. Prove R3 and R6 live, and put the output in the PR.
     - Test first: none: no behavior change.
     - On a scratch repository set up as in Proof, run `/babysit-pr` on a PR with the threads AC5 lists, then post `local-verification` `success` from the owner's account and run it again (AC7). The commands, `gh pr view <n> --json reviewThreads` and the agent's report go in the PR, under the SHA they ran at. Replace the "Live … at bb7ee32" bullet and the eval summary with pasted output.
     - Commit: none
+
+25. Refuse `Before merging:` layouts that read as no list, and read a symlinked `CLAUDE.md` (R14 as revised after the tenth review).
+    - Test first: `verify-local.test.sh` cases, each posting `failure` and running nothing: a command on the `Before merging:` line, a `Before merging:` with no item, one whose list sits under `### Evals`, `**Before merging:**`, `### Before merging`, `Before merging, run:`, and a `CLAUDE.md` linking to `../x`. A `CLAUDE.md` linking to `AGENTS.md` runs its command. The first three and the symlink case are the tenth review's tests.
+    - Fix: before the reader, take `CLAUDE.md`'s mode from `git ls-tree "$base_ref" CLAUDE.md`; for `120000`, read the link's text with `git cat-file blob`, refuse an absolute path, `..` or a target that isn't a `100644`/`100755` blob, and read that path instead. In the awk, require `line[at]` to match `^Before merging:[[:space:]]*$`, print `\002` when `items == 0`, and, when there is no `Before merging:` line, print `\001<line>` for the first line in the section that contains `before merging` in any case (`tolower`).
+    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`, `README.md` (the `Before merging:` paragraph names the symlink and the forms that fail)
+    - Example to copy: the `\002` failure marker in `skills/babysit-pr/scripts/verify-local.sh` (posts "can't find the Before merging list", runs nothing)
+    - Conventions: test first, the failing test commit on its own; bash 3.2 and BWK awk (no regex intervals)
+    - Commits: `test(babysit-pr): reproduce Before merging layouts that read as no list`, `fix(babysit-pr): fail on a Before merging line with no list`
+
+26. Accept gh's helper at a single-quoted path (R10 as revised after the tenth review).
+    - Test first: `check-protection.test.sh` case "gh's helper at a path with a space" (the tenth review's test), exiting 0.
+    - Fix: in the `credential.https://github.com.helper` branch, also accept `"!'$gh_path' auth git-credential"`.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+    - Example to copy: the exact-value comparison in that branch of `skills/babysit-pr/scripts/check-protection.sh`
+    - Conventions: test first, the failing test commit on its own
+    - Commits: `test(babysit-pr): reproduce gh's helper at a quoted path`, `fix(babysit-pr): accept gh's helper at a quoted path`
+
+27. Bring the PR description and step 24's evidence up to the head.
+    - Test first: none: no behavior change.
+    - On the scratch repository, with a lint workflow the owner pushes, run `/babysit-pr` once on a new PR with a lint error, a write-access comment to fix, a write-access comment the agent disagrees with, and a comment from a non-write account (AC5). Paste the command as run, the agent's report and `gh pr view <n> --repo domhabersack/babysit-scratch --json state,statusCheckRollup,reviewThreads` under the SHA it ran at, along with step 24's commands as run; replace the "Live, from this machine" prose with its command and output; fix AC2's "the head", the `verify-local.sh` Changes bullet (R15) and the Verification SHA; and say that `ae8c44a` changed the agent and its graders in one commit, which the owner accepted.
+    - Commit: none
+
+After step 27, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output. Steps 25 and 26 change scripts inside `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
 After step 24, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output. Steps 21 and 23 change scripts inside `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
