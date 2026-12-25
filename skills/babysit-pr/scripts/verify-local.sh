@@ -53,8 +53,7 @@ fi
 
 # A symlinked CLAUDE.md fails: git show prints the link's text, and the
 # file /babysit-pr shows the owner must be the file read here.
-read -r mode _ < <(git ls-tree --full-tree "$base_ref" -- CLAUDE.md) || true
-if [[ "${mode:-}" == 120000 ]]; then
+if [[ "$(git ls-tree --full-tree "$base_ref" -- CLAUDE.md)" == 120000* ]]; then
   post_status failure "CLAUDE.md on $base is a symlink; replace it with the file it points to"
   exit 1
 fi
