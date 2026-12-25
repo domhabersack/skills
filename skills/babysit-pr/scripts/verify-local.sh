@@ -51,19 +51,12 @@ if [[ "$(git rev-parse "$head_ref")" != "$sha" ]]; then
   exit 1
 fi
 
-# CLAUDE.md may be a symlink to a file in the same tree, such as AGENTS.md.
-# git show would print the link's text, so read the file it points to, and
-# fail on a link that leaves the tree or doesn't point to a file.
-claude_md=CLAUDE.md
-read -r mode _ object _ < <(git ls-tree --full-tree "$base_ref" -- CLAUDE.md) || true
+# A symlinked CLAUDE.md fails: git show prints the link's text, and the
+# file /babysit-pr shows the owner must be the file read here.
+read -r mode _ < <(git ls-tree --full-tree "$base_ref" -- CLAUDE.md) || true
 if [[ "${mode:-}" == 120000 ]]; then
-  target="$(git cat-file blob "$object")"
-  read -r target_mode _ < <(git ls-tree --full-tree "$base_ref" -- "$target") || true
-  if [[ "$target" == /* || "/$target/" == */../* || ("${target_mode:-}" != 100644 && "${target_mode:-}" != 100755) ]]; then
-    post_status failure "can't read CLAUDE.md on $base: it links to $target"
-    exit 1
-  fi
-  claude_md="$target"
+  post_status failure "CLAUDE.md on $base is a symlink; replace it with the file it points to"
+  exit 1
 fi
 
 # The commands of the one layout R14 accepts: the file's only
@@ -76,7 +69,7 @@ fi
 commands=()
 while IFS= read -r command; do
   commands+=("$command")
-done < <(git cat-file -e "$base_ref:$claude_md" 2>/dev/null && git show "$base_ref:$claude_md" | awk '
+done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_ref:CLAUDE.md" | awk '
   { line[NR] = $0 }
   /^## Verifying your work[[:space:]]*$/ { sections++; start = NR }
   /^[[:space:]]*Before merging:/ { lists++; at = NR }

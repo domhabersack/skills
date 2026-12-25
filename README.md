@@ -74,7 +74,7 @@ Before merging:
   ```
 ````
 
-The `Before merging:` line stands alone on its line, once in the file, with at least one item under it. Each command is the code span that starts a `- ` item. Anything else up to the next heading, such as a `*` marker, a fence that isn't indented, an HTML comment or a line of text, fails the run without running anything, so a list the script misreads can't pass. So does a label in another form, such as `**Before merging:**` or `### Before merging`. A `CLAUDE.md` that is a symlink to a file in the repository, such as `AGENTS.md`, is read through the link. `/babysit-pr` asks before running them. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
+The `Before merging:` line stands alone on its line, once in the file, with at least one item under it. Each command is the code span that starts a `- ` item. Anything else up to the next heading, such as a `*` marker, a fence that isn't indented, an HTML comment or a line of text, fails the run without running anything, so a list the script misreads can't pass. So does a label in another form, such as `**Before merging:**` or `### Before merging`. A `CLAUDE.md` that is a symlink, for example to `AGENTS.md`, fails too: replace the link with the file. `/babysit-pr` asks before running them. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
 
 ```sh
 skills/babysit-pr/scripts/verify-local.sh 12
