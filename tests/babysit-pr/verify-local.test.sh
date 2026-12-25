@@ -307,3 +307,40 @@ run
 [[ "$(wc -c <"$COMMENT" | tr -d ' ')" -le 65536 ]] ||
   fail "the comment should fit GitHub's 65536-character limit, got $(wc -c <"$COMMENT" | tr -d ' ')"
 grep -q '^\$ for i' "$COMMENT" || fail "the comment should still list the commands"
+
+# A Before merging line whose list R14 can't find, or that carries its
+# command, must fail instead of posting "no before-merge checks".
+refused "a command on the Before merging line" "$cant_read Before merging: \`touch \"\$MARK\"\`" 'Before merging: `touch "$MARK"`'
+refused "a Before merging line with no item" "$cant_find" 'Before merging:' ''
+refused "a Before merging list under a subheading" "$cant_find" 'Before merging:' '' '### Evals' '' '- `touch "$MARK"`'
+
+# With no Before merging: line, a label in another form still names a list,
+# so it fails instead of posting "no before-merge checks".
+refused "a bold Before merging label" "$cant_read **Before merging:**" '**Before merging:**' '' '- `touch "$MARK"`'
+refused "a Before merging heading" "$cant_read ### Before merging" '### Before merging' '' '- `touch "$MARK"`'
+refused "a Before merging label with a comma" "$cant_read Before merging, run:" 'Before merging, run:' '' '- `touch "$MARK"`'
+
+# symlinked <case> <target>: like setup, but the base branch's CLAUDE.md is a
+# symlink to <target>, with an AGENTS.md that lists touch "$MARK".
+symlinked() {
+  name="$1"
+  printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/agents.md"
+  setup "$dir/agents.md"
+  local origin="$dir/$name/origin"
+  cp "$dir/agents.md" "$origin/AGENTS.md"
+  ln -sf "$2" "$origin/CLAUDE.md"
+  g -C "$origin" add -A
+  g -C "$origin" commit -q -m "chore: share the agent instructions"
+  run
+}
+
+# Many repositories keep CLAUDE.md as a symlink to AGENTS.md. git show prints
+# the link's target, not the file, so the list is read from the target.
+symlinked "a CLAUDE.md symlinked to AGENTS.md" AGENTS.md
+[[ $code == 0 && -e "$MARK" ]] || fail "should run the command in AGENTS.md, got $code: $out"
+grep -q "state=success" "$CALLS" || fail "should post success: $(cat "$CALLS")"
+
+symlinked "a CLAUDE.md symlinked outside the tree" ../x
+[[ $code == 1 && ! -e "$MARK" ]] || fail "should fail and run nothing, got $code: $out"
+grep -qF "description=can't read CLAUDE.md on main: it links to ../x" "$CALLS" ||
+  fail "should post the link failure: $(cat "$CALLS")"
