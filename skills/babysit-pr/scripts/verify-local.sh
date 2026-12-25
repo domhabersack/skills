@@ -61,9 +61,10 @@ fi
 
 # The commands of the one layout R14 accepts: the file's only
 # `## Verifying your work` heading, its only line reading exactly
-# `Before merging:` at column 0 inside that section, with at least one item, then up to the next heading only blank lines,
-# `- ` items that start with a single-backtick code span (the command), and
-# lines indented by two or more spaces (skipped). Anything else comes out as
+# `Before merging:` at column 0 inside that section, with at least one
+# item, then up to the next heading only blank lines, `- ` items that
+# start with a single-backtick code span (the command), and lines indented
+# by two or more spaces (skipped). Anything else comes out as
 # one line marked \001 (a line it can't read) or \002 (no such list), so the
 # run fails instead of misreading the file.
 commands=()
@@ -74,13 +75,10 @@ done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_re
   /^## Verifying your work[[:space:]]*$/ { sections++; start = NR }
   /^[[:space:]]*Before merging:/ { lists++; at = NR }
   END {
-    # With no Before merging: line, a label in another form still names a
-    # list, so it fails instead of reading as no checks.
+    # With no Before merging: line, a label in another form anywhere in the
+    # file still names a list, so it fails instead of reading as no checks.
     if (!lists) {
-      for (i = start + 1; sections == 1 && i <= NR; i++) {
-        if (tolower(line[i]) ~ /before merging/) { print "\001" line[i]; exit }
-        if (line[i] ~ /^##?#?#?#?#?( |$)/) break
-      }
+      for (i = 1; i <= NR; i++) if (tolower(line[i]) ~ /before merging/) { print "\001" line[i]; exit }
       exit
     }
     if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
