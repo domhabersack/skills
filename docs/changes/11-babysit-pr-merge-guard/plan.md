@@ -568,6 +568,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: no behavior change.
     - Files: the PR description: the Changes bullet for `check-protection.sh`, AC1, the nineteenth-round section with the failing output, and the head's output.
     - Commit: none
+    - As built: after step 70, the code simplifier's refactor commit reads the login, auto-merge setting and role in `check-protection.sh` with jq's `strings` and `booleans` filters instead of `if type == ... end`, with the same results.
 
 After step 71, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 

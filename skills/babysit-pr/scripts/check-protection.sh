@@ -41,16 +41,16 @@ api() {
   printf '%s\n' "$response"
 }
 
-login="$(api "the signed-in account" user | jq -r '.login | if type == "string" then . else "" end')"
+login="$(api "the signed-in account" user | jq -r '.login | strings')"
 [[ -n "$login" ]] || refuse_unread "the signed-in account"
 login_lower="$(tr '[:upper:]' '[:lower:]' <<<"$login")"
 
 auto_merge="$(api "the repository settings" "repos/$repo" |
-  jq -r '.allow_auto_merge | if type == "boolean" then . else "" end')"
+  jq -r '.allow_auto_merge | booleans')"
 [[ -n "$auto_merge" ]] || refuse_unread "the repository's auto-merge setting"
 
 role="$(api "@$login's role on the repository" "repos/$repo/collaborators/$login/permission" |
-  jq -r '.role_name | if type == "string" then . else "" end')"
+  jq -r '.role_name | strings')"
 [[ -n "$role" ]] || refuse_unread "@$login's role on the repository"
 
 rules="$(api "the rules on $branch" "repos/$repo/rules/branches/$branch_url?per_page=100" array)"
