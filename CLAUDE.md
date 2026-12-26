@@ -63,3 +63,4 @@ Before merging:
 - After each fix, revert it in a scratch copy and run the suite; if it stays green, its test doesn't prove the fix. Check again when a later fix changes what earlier tests observe.
 - When what you build differs from a plan step (another test input, more tests changed, a step the plan doesn't list, a simplifier's refactor included), add an "As built" note to that step in the same commit.
 - When a change alters what a ticked acceptance criterion describes, rerun its live check at the head, or say in the PR which part the earlier run still proves; never leave it ticked on a run made before the change.
+- When a review reports one input a parser misreads, find the property that makes it misread and fix that, not only the reported example, and test a second input that shares the property.
