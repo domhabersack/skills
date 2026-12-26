@@ -440,3 +440,15 @@ sed -i.bak $'s/"baseRefName": "main"/"baseRefName": "caf\xc3\xa9"/' "$PRVIEW"
 code=0
 out="$("$script" 7 "$sha" "$sha" 2>&1)" || code=$?
 [[ $code == 1 && "$out" == *'or caf\303\251 moved since --list'* ]] || fail "should quote the base in octal, got $code: $out"
+
+# awk stopped at the first bad line, so od and git show got SIGPIPE on a
+# longer file, and pipefail ended the script with 141 before it posted anything.
+name="a long file with a bad first line"
+{ for i in $(seq 1 500); do printf 'touch "$MARK" %s\r\n' "$i"; done; } >"$dir/long-crlf"
+setup "$dir/long-crlf"
+run
+[[ $code == 1 ]] || fail "should fail with exit 1, got $code: $out"
+grep -qF "description=$cant_read touch \"\$MARK\" 1\\015" "$CALLS" || fail "should post the can't-read failure: $(cat "$CALLS")"
+code=0
+out="$("$script" --list 7 2>&1)" || code=$?
+[[ $code == 0 && "$out" == *"would post failure: $cant_read"* ]] || fail "--list should print the failure, got $code: $out"
