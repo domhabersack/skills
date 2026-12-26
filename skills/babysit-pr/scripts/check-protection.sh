@@ -158,93 +158,26 @@ else
   done < <(jq -r '.errors[] | .message | split("\n")[0]' <<<"$errors")
 fi
 
-# Best-effort: the agent must run where only its own credentials exist (README).
-# These catch the common ways another account stays within reach.
+# Two sanity checks on the clone. Which credentials git or anything else
+# would use is left to the agent's isolation (README): no check run where the
+# agent runs can prove the owner's credentials are out of its reach.
 accounts="$(gh auth status --hostname github.com 2>&1)" || refuse_unread "gh's logins"
 count="$(grep -c 'Logged in to github.com' <<<"$accounts" || true)"
 [[ "$count" == 1 ]] ||
   missing+=("one GitHub account in gh: gh is logged in to github.com $count times, and the agent could switch to another (\`gh auth logout --user <login>\`)")
 
-# git push uses git's own credentials, not gh's, so it must go out as the
-# account the rules were read for. Git has more ways to pick credentials than a
-# check can follow, so this accepts the one setup it knows to be the agent's
-# (gh auth setup-git, or the agent's SSH key) and refuses anything else.
-push="git push from this clone going out as @$login"
 push_urls=()
 while IFS= read -r url; do
   push_urls+=("$url")
 done < <(git remote get-url --push --all origin 2>/dev/null || true)
-
-for var in GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS SSH_ASKPASS; do
-  [[ -z "${!var+set}" ]] || missing+=("$push: $var is set, so git can use other credentials; unset it")
-done
-for netrc in .netrc _netrc; do
-  [[ ! -e "$HOME/$netrc" ]] || missing+=("$push: ~/$netrc exists, and git can send its credentials instead of gh's; remove it")
-done
-
-# Entries come in the order git reads them, every scope and the environment
-# included: "key\nvalue\0", with the key lowercased except for a URL in it.
-# The credential entries must be helpers, then the github.com reset that
-# clears them, then only gh's helper (and gist.github.com's, which github.com
-# never uses). gh's helper is exactly what gh auth setup-git writes: the
-# path of the gh that ran it (single-quoted when, and only when, it has a
-# space, $ or \), or a bare gh.
-gh_path="$(command -v gh)"
-gh_written="$gh_path"
-[[ "$gh_path" != *[' $\\']* ]] || gh_written="'$gh_path'"
-reset=no
-gh_helper=no
-while IFS= read -r -d '' entry; do
-  key="${entry%%$'\n'*}"
-  value=""
-  [[ "$entry" != *$'\n'* ]] || value="${entry#*$'\n'}"
-  case "$key" in
-    *.extraheader) missing+=("$push: $key sends its own credentials (an http.extraHeader); remove it") ;;
-    core.sshcommand) missing+=("$push: $key picks its own SSH command and key; remove it") ;;
-    core.askpass) missing+=("$push: $key can supply other credentials; remove it") ;;
-    # An include can apply settings only on the branch the agent pushes from,
-    # which this check, run before that branch is checked out, never sees.
-    include.* | includeif.*) missing+=("$push: $key can change git settings on another branch; remove it") ;;
-    credential.https://gist.github.com.helper) ;;
-    credential.https://github.com.helper)
-      if [[ -z "$value" ]]; then
-        reset=yes
-        gh_helper=no
-      elif [[ "$reset" == yes ]]; then
-        if [[ "$value" == '!gh auth git-credential' || "$value" == "!$gh_written auth git-credential" ]]; then
-          gh_helper=yes
-        else
-          missing+=("$push: $key is set to another helper after gh's reset; remove it")
-        fi
-      fi
-      ;;
-    credential.*.helper | credential.helper)
-      [[ "$reset" == no ]] ||
-        missing+=("$push: $key comes after gh's reset for github.com, so git asks it too; remove it")
-      ;;
-    credential.*) missing+=("$push: $key isn't part of what \`gh auth setup-git\` writes; remove it") ;;
-  esac
-done < <(git config --null --list 2>/dev/null || true)
-
 if [[ ${#push_urls[@]} -gt 1 ]]; then
-  missing+=("$push: origin has ${#push_urls[@]} push URLs, and git pushes to each; keep one")
+  missing+=("git push from this clone to $repo only: origin has ${#push_urls[@]} push URLs, and git pushes to each; keep one")
 fi
 case "${push_urls[0]:-}" in
-  "git@github.com:$repo" | "git@github.com:$repo.git" | "ssh://git@github.com/$repo" | "ssh://git@github.com/$repo.git")
-    greeting="$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 git@github.com 2>&1 || true)"
-    pusher="$(sed -n 's/^Hi \([^!]*\)!.*/\1/p' <<<"$greeting" | head -n 1)"
-    if [[ -z "$pusher" ]]; then
-      missing+=("$push: GitHub didn't greet the SSH key for origin with an account")
-    elif [[ "$(tr '[:upper:]' '[:lower:]' <<<"$pusher")" != "$login_lower" ]]; then
-      missing+=("$push: origin uses SSH, and the loaded key pushes as @$pusher")
-    fi
-    ;;
-  "https://github.com/$repo" | "https://github.com/$repo.git")
-    [[ "$gh_helper" == yes ]] ||
-      missing+=("$push: origin uses HTTPS, so gh's must be the only credential helper for github.com (\`gh auth setup-git\`, and remove the others)")
-    ;;
-  "") missing+=("$push: the clone has no origin remote") ;;
-  *) missing+=("$push: origin ($(sed -E 's#://[^/@]*@#://#' <<<"${push_urls[0]}")) isn't $repo on github.com") ;;
+  "git@github.com:$repo" | "git@github.com:$repo.git" | "ssh://git@github.com/$repo" | "ssh://git@github.com/$repo.git") ;;
+  "https://github.com/$repo" | "https://github.com/$repo.git") ;;
+  "") missing+=("git push from this clone to $repo only: the clone has no origin remote") ;;
+  *) missing+=("git push from this clone to $repo only: origin ($(sed -E 's#://[^/@]*@#://#' <<<"${push_urls[0]}")) isn't $repo on github.com") ;;
 esac
 
 [[ "$auto_merge" == false ]] ||
@@ -256,4 +189,4 @@ if [[ ${#missing[@]} -gt 0 ]]; then
   echo "The README's \"Merge gate and local verification\" section lists the settings."
   exit 1
 fi
-echo "protected: merging into $repo's $branch needs a code owner's approval, and @$login, which git pushes as here, can't bypass it."
+echo "protected: merging into $repo's $branch needs a code owner's approval, and @$login can't bypass it."
