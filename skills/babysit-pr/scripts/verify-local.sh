@@ -52,8 +52,17 @@ post_status() {
 
 # refuse <description>: posts failure for a list it won't run. With --list
 # that is the answer, not an error.
+# A quoted line shows each byte outside printable ASCII in octal, so it can't
+# rewrite the message in a terminal.
 refuse() {
-  post_status failure "$1"
+  post_status failure "$(printf '%s' "$1" | LC_ALL=C awk '
+    BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i }
+    { out = ""
+      for (i = 1; i <= length($0); i++) {
+        ch = substr($0, i, 1)
+        out = out (ch ~ /[ -~]/ ? ch : sprintf("\\%03o", ord[ch]))
+      }
+      printf "%s%s", (NR > 1 ? "\\012" : ""), out }')"
   [[ $list == no ]] || exit 0
   exit 1
 }
@@ -142,8 +151,9 @@ if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
       if (l ~ /^- `[^`]+`([^`]|$)/) {
         match(l, /`[^`]+`/)
         c = substr(l, RSTART + 1, RLENGTH - 2)
-        # A control character could hide part of the command from the owner.
-        if (c !~ /[\001-\037\177]/) { command[++items] = c; continue }
+        # A control character, C1 control or bidi override could make a
+        # terminal show the owner another command, so only printable ASCII.
+        if (c ~ /^[ -~]+$/) { command[++items] = c; continue }
       }
       if (items && l ~ /^  /) continue
       print "\001" l
