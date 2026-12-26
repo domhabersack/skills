@@ -61,3 +61,4 @@ Before merging:
 - After the last commit, a simplifier's refactor included, update the PR description: put that SHA above the test and lint output, and check every Changes bullet against the diff.
 - When a parser must refuse every spelling of a phrase, don't match the phrase's text: Markdown can split any word with an entity, inline markup or an invisible character. Refuse on a property no spelling avoids, or record the spellings it still misses as a risk the owner accepted.
 - After each fix, revert it in a scratch copy and run the suite; if it stays green, its test doesn't prove the fix. Check again when a later fix changes what earlier tests observe.
+- When what you build differs from a plan step (another test input, more tests changed, a step the plan doesn't list), add an "As built" note to that step in the same commit.
