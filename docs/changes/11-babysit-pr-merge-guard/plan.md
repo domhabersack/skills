@@ -332,7 +332,7 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Commits: `test(babysit-pr): reproduce gh's spaced path written unquoted`, `fix(babysit-pr): refuse gh's spaced path written unquoted`
 
 31. Wait for every check before the next round (R4).
-    - Test first: none: an instruction change with no unit test; the `fixes-failing-test` eval runs it when the owner asks.
+    - Test first: none: an instruction change with no unit test. No eval runs it either: every `evals/pr-babysitter/output/*/case.yaml` prompt has no GitHub access and skips waiting for checks. Accepted by the owner after the twelfth review (spec Decisions, Instruction changes).
     - Fix: drop `--fail-fast` from `gh pr checks <pr> --watch` in the agent's step 4.
     - Files: `agents/pr-babysitter.md`
     - Commit: `fix(pr-babysitter): wait for every check before the next round`
@@ -341,6 +341,28 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Test first: none: no behavior change.
     - List every AC1 and AC3 case from `spec.md` with its evidence. Replace the AC5 and AC6 evidence with the commands as typed and their unedited output: `gh pr view 6 --repo domhabersack/babysit-scratch --json state,statusCheckRollup`, the full `gh api graphql` query and its JSON, and the status read with its `--jq` filter shown, re-read at the time of the update and dated. Fix the stray punctuation in AC1 and the order of the tenth-review revisions, and paste the bash 3.2 run.
     - Commit: none
+
+33. Fetch the base branch by its full ref in `/babysit-pr` step 4, and say which files fail (R6).
+    - Test first: none: an instruction change with no unit test (spec Decisions, Twelfth review).
+    - Fix: `git fetch -q origin refs/heads/<base> && git show FETCH_HEAD:CLAUDE.md`, so a tag named like the branch can't stand in for it. Replace "If there are none, say that the script posts `success` without running anything" with: if `CLAUDE.md` is a symlink, or a line other than the `Before merging:` label says "before merging", say the script will post `failure` and why; if there is no list and no such line, say it posts `success` without running anything. Ask all the same.
+    - Files: `skills/babysit-pr/SKILL.md`
+    - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:48` (fetches `+refs/heads/$base`).
+    - Commit: `fix(babysit-pr): read the base branch, not a tag, before asking`
+
+34. Fail on every line that says "before merging" other than the plain label (R14 as revised after the twelfth review).
+    - Test first: in `tests/babysit-pr/verify-local.test.sh`, the review's `refused "a second list under a bold label"`, `refused "a label with a doubled space"` and `refused "a label with a non-breaking space"`. They fail with `should fail, got 0: local-verification success: …`.
+    - Fix: in the awk reader, scan every line but the plain label's (`i != at`), after turning each non-breaking space (`\302\240`) and each run of spaces and tabs into one space and lowercasing it, for `before merging`. It runs before the layout checks, so a valid list can't hide it.
+    - Files: `tests/babysit-pr/verify-local.test.sh`, `skills/babysit-pr/scripts/verify-local.sh`, `README.md` (the Before merging paragraph says prose fails too).
+    - Example to copy: `tests/babysit-pr/verify-local.test.sh`, the `refused "a bold label after a fenced shell comment"` case.
+    - Commits: `test(babysit-pr): reproduce labels a plain list or odd spaces hide`, then `fix(babysit-pr): fail on any other line that says before merging`
+
+35. Bring the PR description up to the head (engineering-standards, Pull requests).
+    - Test first: none: no behavior change.
+    - Rewrite the `verify-local.sh` Changes bullet against the diff (symlinks fail, the whole-file scan, step 34), correct the `--fail-fast` claim, and put the head SHA above fresh `tests/run.sh` and lint output. Untick the eval box until the owner reruns them.
+    - Commit: none
+    - Also add the code reviewer's line to `CLAUDE.md` in a new `## Things Claude gets wrong` section at the end (owner's choice after the twelfth review), commit `docs: refresh the PR description after the last commit`.
+
+After step 35, `tests/run.sh` and both lint commands run at the head. Steps 33 and 34 change `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
 After step 32, `tests/run.sh` and both lint commands run at the head, and the PR description gets that SHA above their output. Steps 28 to 31 change files inside `skills/babysit-pr/` and `agents/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
