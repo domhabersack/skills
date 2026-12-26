@@ -466,3 +466,24 @@ run
 grep -q "description=passed: 1 before-merge commands" "$CALLS" || fail "should count one command: $(cat "$CALLS")"
 
 refused "a file of only comments" "nothing in .claude/before-merging on main; write none if there are no checks" '# no checks yet\n\n  # touch "$MARK"\n'
+
+# A sparse clone's worktrees inherit its sparse-checkout patterns, so the
+# commands would run on part of the PR's tree and could pass without the rest.
+name="a sparse clone"
+commands "$dir/sparse" 'find tests -name "*.test.sh" | while read -r t; do bash "$t" || exit 1; done'
+setup "$dir/sparse"
+origin="$dir/cases/$name/origin"
+g -C "$origin" switch -q feature
+mkdir -p "$origin/tests/a" "$origin/tests/b"
+echo 'exit 0' >"$origin/tests/a/ok.test.sh"
+echo 'exit 1' >"$origin/tests/b/broken.test.sh"
+g -C "$origin" add -A
+g -C "$origin" commit -q -m "test: add a broken test"
+sha="$(git -C "$origin" rev-parse HEAD)"
+git -C "$origin" update-ref refs/pull/7/head "$sha"
+g -C "$origin" switch -q main
+sed -i.bak "s/\"headRefOid\": \"[0-9a-f]*\"/\"headRefOid\": \"$sha\"/" "$PRVIEW"
+git sparse-checkout set .claude tests/a
+run
+[[ $code == 1 ]] || fail "should run the whole PR tree and fail on tests/b, got $code: $out"
+! grep -q "state=success" "$CALLS" || fail "should not post success: $(cat "$CALLS")"
