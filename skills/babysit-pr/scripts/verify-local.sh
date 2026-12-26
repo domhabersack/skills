@@ -169,9 +169,12 @@ trap cleanup EXIT
 git -c core.sparseCheckout=false worktree add -q --detach "$work/tree" "$sha"
 
 comment="$work/comment.md"
-# GitHub rejects comments over 65536 characters, so each command's output gets
-# an equal share of 60000 bytes, cut back to whole UTF-8 characters.
-share=$((60000 / ${#commands[@]}))
+# GitHub rejects comments over 65536 characters, so the outputs share what
+# is left of 60000 bytes after each command's line, header and fences, each
+# cut back to whole UTF-8 characters.
+budget=60000
+for command in "${commands[@]}"; do budget=$((budget - ${#command} - 120)); done
+share=$((budget > 0 ? budget / ${#commands[@]} : 0))
 printf '## Local verification of %s\n\n' "$sha" >"$comment"
 result=success
 description="passed: ${#commands[@]} before-merge commands"
@@ -184,7 +187,10 @@ for command in "${commands[@]}"; do
   (cd "$work/tree" && bash -c "$command") >"$work/output" 2>&1 || code=$?
   {
     printf '$ %s\nexit %s\n\n<details><summary>Last 50 lines of output</summary>\n\n````text\n' "$command" "$code"
-    tail -n 50 "$work/output" | tail -c "$share" | { iconv -c -f UTF-8 -t UTF-8 || true; }
+    tail -n 50 "$work/output" | tail -c "$share" | { iconv -c -f UTF-8 -t UTF-8 || true; } >"$work/shown"
+    cat "$work/shown"
+    # The closing fence needs a line of its own.
+    if [[ -s "$work/shown" && "$(tail -c 1 "$work/shown" | od -An -tu1 | tr -d ' ')" != 10 ]]; then echo; fi
     printf '````\n\n</details>\n\n'
   } >>"$comment"
   if [[ $code != 0 ]]; then
@@ -193,6 +199,8 @@ for command in "${commands[@]}"; do
   fi
 done
 
-post_status "$result" "$description"
+# The comment goes first: if it fails, no status is posted, so the next run
+# runs again and posts both.
 gh pr comment "$pr" --body-file "$comment" >/dev/null
+post_status "$result" "$description"
 [[ $result == success ]]

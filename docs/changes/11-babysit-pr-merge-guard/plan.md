@@ -504,6 +504,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Fix: the byte check's awk skips the rest of its input after the first bad line (`if (done) next`) instead of `exit`, so `od` and `git show` never get SIGPIPE.
     - Files: as step 54.
     - Commit: `fix(babysit-pr): read the whole file before refusing a line`
+    - As built: a later `test:` commit adds "two bad lines far apart", because the revert check showed the `done { next }` guard (only the first bad line is quoted) had no test of its own.
 60. Skip comment lines (R14).
     - Test first: "comment lines are skipped" (`# check`, then `touch "$MARK"`: runs, and `--list` doesn't show the comment) and "a file of only comments" (`  # no checks yet`: posts "nothing in"). Commit `test(babysit-pr): reproduce a comment-only file posting success`.
     - Fix: the read loop skips lines whose first character other than a space is `#`.
@@ -519,6 +520,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Fix: end each output block with a line feed before its fence; take each command's header, fences and command line out of the 60,000-byte budget before sharing it; post the comment, then the status.
     - Files: as step 54.
     - Commit: `fix(babysit-pr): post a comment that fits before the status`
+    - As built: each command takes its line's length plus 120 bytes out of the budget, more than its header and fences use; the line feed before a fence is added only when the shown output doesn't end in one, checked with `od` because the output can hold any byte.
 63. Run AC8 live.
     - Test first: none: a live run.
     - Open a PR on the scratch repository adding `.claude/before-merging` with `true`; the owner approves and merges it. Then `verify-local.sh --list 2` and the printed command from a clone, on scratch PR #2, and `gh pr checks 2` and the comment's URL pasted unedited.
