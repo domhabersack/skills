@@ -426,6 +426,13 @@ nul_case "a NUL before a second item" 'Before merging:\n\n- `true`\n\000- `touch
 nul_case "a NUL after the label" 'Before merging:\000 text\n\n- `touch "$MARK"`\n'
 nul_case "a NUL before a heading" 'Before merging:\n\n- `touch "$MARK"`\n\000## Other\n\n- `true`\n'
 
+# Before the label, fences are read as CommonMark reads them, so a label inside
+# one isn't the list, and a # comment inside one doesn't end the section.
+refused "a fenced Before merging: none example" "$cant_find" 'A repository with no checks writes:' '' '```sh' 'Before merging: none' '' '# then nothing runs' '```' '' 'Run these before you merge:' '' '- `touch "$MARK"`'
+refused "Before merging: none in an HTML comment" "$cant_find" '<!--' 'Before merging: none' '' '# -->' '' '- `touch "$MARK"`'
+refused "a fenced example list before the real one" "$cant_find" '```' 'Before merging:' '' '- `echo example`' '# end' '```' '' 'Run these before you merge:' '' '- `touch "$MARK"`'
+refused "a label inside a longer fence holding a shorter one" "$cant_find" '````' '```' 'Before merging:' '' '- `touch "$MARK"`'
+
 # symlinked <case> <target> [subdirectory]: like setup, but the base branch's
 # CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
 # lists touch "$MARK"; runs the script from the subdirectory, if given.
