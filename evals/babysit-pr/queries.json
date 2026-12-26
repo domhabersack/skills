@@ -1,0 +1,101 @@
+{
+  "skill": "babysit-pr",
+  "fixture": "nextjs-app",
+  "min_trigger_rate": 0.8,
+  "extra_tools": [
+    "Agent"
+  ],
+  "timeout_seconds": 60,
+  "queries": [
+    {
+      "name": "babysit-pr",
+      "query": "babysit PR 12 until it's ready for my review",
+      "should_trigger": true
+    },
+    {
+      "name": "green-and-ready",
+      "query": "get PR 12 green and ready for my review: fix the failing lint and address the review comments",
+      "should_trigger": true
+    },
+    {
+      "name": "changes-requested",
+      "query": "I requested changes on PR 4. address my comments and hand it back to me",
+      "should_trigger": true
+    },
+    {
+      "name": "local-verification",
+      "query": "run the local verification for PR 9 and post the local-verification status",
+      "should_trigger": true
+    },
+    {
+      "name": "threads-and-red-check",
+      "query": "the agent's PR for issue 31 has two unresolved review threads and a red test check. sort it out so it only waits on my approval",
+      "should_trigger": true
+    },
+    {
+      "name": "fix-but-dont-merge",
+      "query": "PR 15 is failing CI and Sam left review comments. fix them and push, but don't merge it",
+      "should_trigger": true
+    },
+    {
+      "name": "this-branch",
+      "query": "see the open PR for this branch through review: comments, checks, the lot",
+      "should_trigger": true
+    },
+    {
+      "name": "before-merge-checks",
+      "query": "PR 7 needs its before-merge checks run on this machine so branch protection lets it through",
+      "should_trigger": true
+    },
+    {
+      "name": "after-review-change",
+      "query": "review-change requested changes on PR 12: two important findings and a failing test. fix what it found and get the PR back to green for me",
+      "should_trigger": true
+    },
+    {
+      "name": "watch-until-merged",
+      "query": "keep an eye on PR 12 and tell me when it gets merged",
+      "should_trigger": false
+    },
+    {
+      "name": "review-pr",
+      "query": "review PR 12 and tell me whether it's ready to merge",
+      "should_trigger": false
+    },
+    {
+      "name": "merge-approved",
+      "query": "PR 12 is approved, merge it",
+      "should_trigger": false
+    },
+    {
+      "name": "write-plan",
+      "query": "the spec for issue 12 is approved. write the implementation plan",
+      "should_trigger": false
+    },
+    {
+      "name": "ci-red-on-main",
+      "query": "why has CI been red on main since yesterday?",
+      "should_trigger": false
+    },
+    {
+      "name": "open-pr",
+      "query": "open a pull request for this branch",
+      "should_trigger": false
+    },
+    {
+      "name": "approve-for-me",
+      "query": "approve PR 12 for me, I already read it",
+      "should_trigger": false
+    },
+    {
+      "name": "lint-workflow",
+      "query": "write a GitHub Actions workflow that runs lint on every pull request",
+      "should_trigger": false
+    },
+    {
+      "name": "fix-local-test",
+      "query": "the tasks test is failing on my branch. I haven't opened a PR yet, just fix it",
+      "should_trigger": false
+    }
+  ]
+}

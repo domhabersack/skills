@@ -27,6 +27,11 @@ Run the tests and both lint commands before calling a change done, and show thei
 ```
 $ tests/run.sh
 PASS tests/adopt-ai-sdlc/labels.test.sh
+PASS tests/babysit-pr/check-protection.test.sh
+PASS tests/babysit-pr/pr-labels.test.sh
+PASS tests/babysit-pr/trusted-pr.test.sh
+PASS tests/babysit-pr/trusted-threads.test.sh
+PASS tests/babysit-pr/verify-local.test.sh
 PASS tests/evals/run.test.sh
 PASS tests/evals/seed.test.sh
 PASS tests/grill/spec-labels.test.sh
@@ -36,17 +41,25 @@ $ claude plugin validate .
 ✔ Validation passed with warnings
 
 $ mise exec -- npx skills add . --list
-◇  Found 6 skills
+◇  Found 7 skills
 ```
 
 The two validation warnings (CLAUDE.md at the plugin root, no icon) are expected.
 
 Before merging:
 
-- `evals/run.sh <skill or agent>...` for every skill or agent the change touches. It runs the trigger evals on each model and can use up the plan’s usage for hours, so a person decides when to run it, locally rather than in CI. Don’t start it without being asked; see “What to expect” in the README. Run it with Node.js and git from outside your home directory (for example Homebrew’s) first on the `PATH`, not through `mise exec`: the eval sandbox can’t read your home directory. It runs on Sonnet and Opus, and both must pass. If a usage limit stops it, the same command resumes after the reset with the cases left. A healthy run ends like this:
+- `evals/run.sh <skill or agent>...` for every skill or agent the change touches. It's the one command in `.claude/before-merging`, which `skills/babysit-pr/scripts/verify-local.sh` runs; keep the two in step. It runs the trigger evals on each model and can use up the plan’s usage for hours, so a person decides when to run it, locally rather than in CI. Don’t start it without being asked; see “What to expect” in the README. Run it with Node.js and git from outside your home directory (for example Homebrew’s) first on the `PATH`, not through `mise exec`: the eval sandbox can’t read your home directory. It runs on Sonnet and Opus, and both must pass. If a usage limit stops it, the same command resumes after the reset with the cases left. A healthy run ends like this:
 
   ```
   $ evals/run.sh adopt-ai-sdlc
   PASS sonnet adopt-ai-sdlc/plain: loaded before the first change in 8/8 (target 7), loaded in 0/8 near-misses (target 0)
   PASS opus adopt-ai-sdlc/plain: loaded before the first change in 8/8 (target 7), loaded in 0/8 near-misses (target 0)
   ```
+
+## Things Claude gets wrong
+
+- After the last commit, a simplifier's refactor included, update the PR description: put that SHA above the test and lint output, and check every Changes bullet against the diff.
+- When a parser must refuse every spelling of a phrase, don't match the phrase's text: Markdown can split any word with an entity, inline markup or an invisible character. Refuse on a property no spelling avoids, or record the spellings it still misses as a risk the owner accepted.
+- After each fix, revert it in a scratch copy and run the suite; if it stays green, its test doesn't prove the fix. Check again when a later fix changes what earlier tests observe.
+- When what you build differs from a plan step (another test input, more tests changed, a step the plan doesn't list, a simplifier's refactor included), add an "As built" note to that step in the same commit.
+- When a change alters what a ticked acceptance criterion describes, rerun its live check at the head, or say in the PR which part the earlier run still proves; never leave it ticked on a run made before the change.
