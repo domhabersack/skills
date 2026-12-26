@@ -548,6 +548,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: a live run.
     - On a new scratch PR (a branch with a one-line README change, green, no threads, no `local-verification`, base `main` with `.claude/before-merging` holding `true`), from a clone on its branch, a `/skills:babysit-pr` session with this worktree's plugin. Run 1 answers no: the skill shows `--list`'s output word for word and ends "waiting on local verification", and the head has no `local-verification`. Run 2 answers yes: it runs the printed command, which posts `success` and a comment, and calls the PR ready. The session text, `gh pr checks <n>` and the comment's URL go into the PR description unedited.
     - Commit: none
+    - As built: on scratch PR #8 (head f11f5c1). The scratch repository's `main` has no workflow, so the PR had no checks, and `gh pr checks` exiting 1 for none was read as none failing. The session ran with a global git config of its own, because this machine's `~/.gitconfig` has an `include.path`, which step 66 refuses.
 68. Docs and the PR description.
     - Test first: none: no behavior change.
     - Files: `CLAUDE.md` (the "As built" line reworded to include a simplifier's refactor, at the owner's choice), the PR description: the Changes bullets checked against the diff (five `CLAUDE.md` lines), `gh pr checks 6` pasted for AC8, AC5 and AC6 saying which part of their earlier runs still holds, AC7 with step 67's run, and the head's output.
