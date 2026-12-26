@@ -327,6 +327,14 @@ refused "a bold label after a fenced shell comment" "$cant_read **Before merging
 refused "a bold label in a file with two Verifying your work sections" "$cant_read **Before merging:**" \
   'Run the tests.' '' '## Verifying your work' '' '**Before merging:**' '' '- `touch "$MARK"`'
 
+# A line other than the plain label that says "before merging" names a list
+# even when the plain one exists, and Markdown renders a doubled or
+# non-breaking space like the real label, so none of them may read as no checks.
+refused "a second list under a bold label" "$cant_read **Before merging:**" \
+  'Before merging:' '' '- `true`' '' '## Releasing' '' '**Before merging:**' '' '- `touch "$MARK"`'
+refused "a label with a doubled space" "$cant_read Before  merging:" 'Before  merging:' '' '- `touch "$MARK"`'
+refused "a label with a non-breaking space" "$cant_read Before"$'\xc2\xa0'"merging:" $'Before\xc2\xa0merging:' '' '- `touch "$MARK"`'
+
 # symlinked <case> <target> [subdirectory]: like setup, but the base branch's
 # CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
 # lists touch "$MARK"; runs the script from the subdirectory, if given.
