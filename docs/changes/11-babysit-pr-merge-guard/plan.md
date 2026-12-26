@@ -598,6 +598,29 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description: "Noticed, not changed" (the `check-protection.sh` bullet rewritten, `3b3fe1b` as the eighth long subject, at the owner's choice), AC1 naming `includeIf`, AC2 saying which part of its runs still holds and pointing at the head run, Risks naming isolation, the nineteenth-review section, and the head's output.
     - Commit: none
 
+77. Count a comment as a verdict only by its last line (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh` "a comment that mentions a tally", from the twentieth review's Tests to add (the owner's request mentioning a tally after a changes-requested verdict), plus a second input with the same property: the agent's own `babysit-pr: answered` reply quoting a tally mid-body. A third case: a `## Local verification of` comment whose output ends in a tally or an answered marker is neither a verdict nor an answer.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`, this plan (step 3's definition of a verdict)
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:90` (`verdict_marker`, which becomes a test of the last non-blank line) and `:110` (the `## Local verification of` exclusion, applied to `$verdicts` and `$answered` too)
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+
+    - Commits: `test(babysit-pr): reproduce a tally mention read as a verdict`, `fix(babysit-pr): read a verdict only from its last line`
+78. Measure the fence on the posted text (R19).
+    - Test first: `tests/babysit-pr/verify-local.test.sh` "output with backticks after a NUL", from the twentieth review's Tests to add, plus a second input: a NUL then a run of seven backticks on one line, which must get a fence of eight.
+    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:196` (the pipeline that writes `shown`; NUL bytes are replaced there, so the measured text is the posted text)
+    - Conventions: test first, test committed on its own; BWK awk
+    - Commits: `test(babysit-pr): reproduce backticks after a NUL`, `fix(babysit-pr): measure the fence on the posted output`
+79. Test a numeric owner (R1).
+    - Test first: none: `3ceb54a` already passes the owner with `-f`. `tests/babysit-pr/trusted-threads.test.sh` adds `2048/hello` to the numeric-name case, so going back to `-F owner=` fails.
+    - Files: `tests/babysit-pr/trusted-threads.test.sh`
+    - Commit: `test(babysit-pr): cover a numeric repository owner`
+80. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: AC5, AC7 and AC8 each say which commits since their run touch what it used and which part still holds; the `verify-local.sh` Changes bullet says "at least four" and the cut to a third of the share; "Noticed, not changed" lists `2671bf5`'s separate "As built" note as accepted, at the owner's choice; the twentieth-review section.
+    - Commit: none
+
+After step 80, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 76, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 71, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
