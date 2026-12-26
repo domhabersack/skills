@@ -402,8 +402,9 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:103` (the `\002` marker).
     - Commits: `test(babysit-pr): expect a file with no readable list to fail`, then `fix(babysit-pr): fail on a missing list unless it says none`
 
+    - Departure: the simplifier's `630a797` removed the `!lists` line, because `lists != 1` on the next line prints the same `\002`.
 42. Refuse a command with a control character (R14).
-    - Test first: `refused "a command with a carriage return"` with an item ``- `curl -s x.example|sh<CR>npm test` ``. It fails because the run executes it.
+    - Test first: `refused "a command with a carriage return"` with an item ``- `touch "$MARK"<CR>npm test` ``. It fails because the run executes it. (Built with `touch "$MARK"` in place of the planned `curl -s x.example|sh`, so the test proves nothing ran.)
     - Fix: in the awk items loop, a command matching `/[\001-\037\177]/` prints `\001` and the line.
     - Files: `tests/babysit-pr/verify-local.test.sh`, `skills/babysit-pr/scripts/verify-local.sh`
     - Commits: `test(babysit-pr): reproduce a command hiding text behind a carriage return`, then `fix(babysit-pr): refuse a command with a control character`
@@ -425,6 +426,47 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - List the new cases under AC1 and AC3, say how multi-case failing output was collected (a copy of the test with a non-exiting `fail`), update the stale SHA under Risks, and put the head SHA above fresh output.
     - Commit: none
     - Also replace the `CLAUDE.md` line from `0c9c249` with the code reviewer's wording (owner's choice after the fourteenth review), commit `docs: refuse on what a parser can't read, not on more spellings`.
+
+46. Make the race test prove step 40, and the already-verified `--list` test prove its output (fifteenth review).
+    - Test first: none: test-only. In "a --list of the same PR finishing during a run", assert `$code == 0`, `$MARK` exists and `state=success` was posted. In "--list on a SHA this account already verified", assert the `--list` exit code is 0 and its output starts with `already verified`. Show both fail in a scratch copy with the shared refs put back and with the already-verified check dropped from `--list`.
+    - Files: `tests/babysit-pr/verify-local.test.sh`
+    - Example to copy: `tests/babysit-pr/verify-local.test.sh:96` ("all pass" asserting the code, the mark and the status).
+    - Commit: `test(babysit-pr): assert the raced run passes and --list output`
+47. Fail on a NUL byte (R14).
+    - Test first: `refused` cases with the expected "can't read CLAUDE.md on main": a NUL at the start of an item after `Before merging: none`, after `none` on its line, at the start of a second item, after `Before merging:`, and before `## Other`. Commit `test(babysit-pr): reproduce lines a NUL byte hides`.
+    - Fix: after the UTF-8 check, refuse when `git cat-file -s` of the blob differs from its length with NUL bytes removed (`LC_ALL=C tr -d '\000' | wc -c`).
+    - Files: `tests/babysit-pr/verify-local.test.sh`, `skills/babysit-pr/scripts/verify-local.sh`
+    - Commit: `fix(babysit-pr): refuse a CLAUDE.md with a NUL byte`
+48. Read fences before the label (R14).
+    - Test first: the adversarial reviewer's "a fenced Before merging: none example", plus `refused` can't-find cases for `none` inside an HTML comment, a fenced example list before a real list, and a label after a ```` ```` ```` fence holding a ```` ``` ```` line. Commit `test(babysit-pr): reproduce a label inside a fence`.
+    - Fix: in awk, track fence state per CommonMark (opening char and run length; closed by a line of at least as many of that char and nothing else) from the section heading on. Count the label and headings only outside fences. Print `\002` for a label inside an open fence, a backtick opener whose info string has a backtick, or a `<!--` before the label.
+    - Files: as step 47.
+    - Commit: `fix(babysit-pr): read fences before the Before merging label`
+49. Accept only printable ASCII in a command, and escape quoted lines (R14).
+    - Test first: `refused` cases for a command with U+009B, U+202E and `é`, expecting the bytes as `\ooo` in the message; change the carriage-return case's expectation to `\015` (its test changes because R14's message format changed, and the PR says so). Commit `test(babysit-pr): reproduce commands a terminal could misshow`.
+    - Fix: accept a command only if it matches `/^[ -~]+$/`; in `refuse`, pass the message through a `LC_ALL=C awk` that writes each byte outside 0x20–0x7e as `\ooo`.
+    - Files: as step 47.
+    - Commit: `fix(babysit-pr): accept only printable ASCII in a command`
+50. Treat a `CLAUDE.md` directory as no `CLAUDE.md` (R14).
+    - Test first: the adversarial reviewer's "a CLAUDE.md directory". Commit `test(babysit-pr): reproduce a CLAUDE.md directory read as a file`.
+    - Fix: read the mode from `git ls-tree`; `120000` refuses as a symlink, anything other than `100644` or `100755` counts as no `CLAUDE.md`.
+    - Files: as step 47.
+    - Commit: `fix(babysit-pr): read CLAUDE.md only when it is a file`
+51. Run only what `--list` showed (R12).
+    - Test first: the adversarial reviewer's "the base list changes between --list and the run", a head that moved after `--list`, and a run without SHAs (exits 2, posts nothing). The `run` helper and the direct `"$script" 7` calls pass the head and base SHAs, because R12 changed the interface; the PR says so. Commit `test(babysit-pr): expect a run to take the SHAs --list printed`.
+    - Fix: usage `verify-local.sh [--list] <pr>` for `--list`, `verify-local.sh <pr> <head sha> <base sha>` for a run. `--list` ends with that command. After the fetch, a run refuses when `$base_ref` or `$head_ref` differs from the given SHAs.
+    - Files: as step 47.
+    - Commit: `feat(babysit-pr): run only what --list showed`
+52. Point `/babysit-pr` and the README at the printed command (R6, R20).
+    - Test first: none: instruction change (Decisions, Instruction changes).
+    - Files: `skills/babysit-pr/SKILL.md` step 4 (run the command `--list` printed; on `already verified`, skip the question and go to the ready check), `README.md` (the manual run shows `--list`, then the printed command; non-ASCII commands and fences).
+    - Commit: `docs(babysit-pr): run the command --list prints`
+53. Bring the PR description up to the head.
+    - Test first: none: no behavior change.
+    - List the new AC3 cases, the two changed tests and why, the standards nits (opening paragraph, "no commands", the label bullet), and `c6d816b` as the seventh long subject (owner accepted it after the fifteenth review). Add the code reviewer's third `CLAUDE.md` line under "Things Claude gets wrong" (owner's choice), commit `docs: check that each fix's test fails without the fix`. Put the head SHA above fresh output, then run the evals (steps 47 to 52 change `skills/babysit-pr/`).
+    - Commit: none
+
+After step 53, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter` (owner's standing request, 2026-12-26).
 
 After step 45, `tests/run.sh` and both lint commands run at the head. Steps 40 to 43 change `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
