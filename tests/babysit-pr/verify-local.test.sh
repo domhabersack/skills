@@ -355,6 +355,27 @@ out="$(LC_ALL=en_US.UTF-8 "$script" 7 2>&1)" || code=$?
 grep -qF "state=failure -f context=local-verification -f description=can't read CLAUDE.md on main" "$CALLS" ||
   fail "should post the read failure: $(cat "$CALLS")"
 
+# --list reads the list as a run would and says what it would do, but posts
+# no status and runs nothing, so /babysit-pr can show the owner the same.
+name="--list prints the commands"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/list.md"
+setup "$dir/list.md"
+code=0
+out="$("$script" --list 7 2>&1)" || code=$?
+[[ $code == 0 && "$out" == *'touch "$MARK"'* ]] || fail "should print the command, got $code: $out"
+[[ ! -e "$MARK" ]] || fail "should run nothing"
+! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
+
+name="--list prints the failure it would post"
+printf '# Repo\n\n## Verifying your work\n\n**Before merging:**\n\n- `touch "$MARK"`\n' >"$dir/list-refused.md"
+setup "$dir/list-refused.md"
+code=0
+out="$("$script" --list 7 2>&1)" || code=$?
+[[ $code == 0 && "$out" == *"would post failure: can't read Before merging command: **Before merging:**"* ]] ||
+  fail "should print the failure, got $code: $out"
+[[ ! -e "$MARK" ]] || fail "should run nothing"
+! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
+
 # symlinked <case> <target> [subdirectory]: like setup, but the base branch's
 # CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
 # lists touch "$MARK"; runs the script from the subdirectory, if given.
