@@ -60,21 +60,14 @@ These settings don't cover everything. Once you approve a PR's current head, Git
 
 Run `skills/babysit-pr/scripts/check-protection.sh <owner/repo> <branch>` from a clone to see what's missing. Rulesets on private repositories need GitHub Pro, Team or Enterprise. `/babysit-pr` also refuses PRs from forks and from authors without write access before the agent checks out their code.
 
-Some checks must pass before a merge but are too costly for CI, such as model-graded evals. List them under `Before merging:` in the `## Verifying your work` section of `CLAUDE.md`, in this layout:
+Some checks must pass before a merge but are too costly for CI, such as model-graded evals. List them in `.claude/before-merging`, one command per line, with no Markdown:
 
-````markdown
-Before merging:
+```text
+evals/run.sh babysit-pr
+npm run test:e2e
+```
 
-- `evals/run.sh babysit-pr` for every change to the skill. Lines indented
-  by two spaces continue the item and aren't run:
-
-  ```
-  $ evals/run.sh babysit-pr
-  PASS sonnet babysit-pr/plain: …
-  ```
-````
-
-The `Before merging:` line stands alone on its line, once in the file, with at least one item under it. Each command is the code span that starts a `- ` item. Anything else up to the next heading, such as a `*` marker, a fence that isn't indented, an HTML comment or a line of text, fails the run without running anything, so a list the script misreads can't pass. A command must be plain printable ASCII. Before the label, a fence is read as Markdown reads it, so a label inside one doesn't count, and any HTML comment fails. So does any other line that says "merging", such as `**Before merging:**`, `### Before merging` or "Rebase before merging", and a `CLAUDE.md` that isn't valid UTF-8 or holds a NUL byte. A `CLAUDE.md` with no list the script can read fails too, so a label spelled in a way it doesn't recognize can't pass as no checks. If the repository has no such checks, write `Before merging: none` on its own line in place of the list. A `CLAUDE.md` that is a symlink, for example to `AGENTS.md`, fails too: replace the link with the file. `/babysit-pr` asks before running them, and shows what `verify-local.sh --list <pr>` prints: the commands a run would execute, or the status it would post and why. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
+Each line runs as it is, in order, and blank lines are skipped. If the repository has no such checks, write `none` as the only line. Anything the script can't read fails the run without running anything: no file, a symlink or a directory in its place, an empty file, `none` next to a command, a `<...>` placeholder, and any byte other than printable ASCII or a line feed, such as a tab, a carriage return from Windows line endings, or an accented letter. The file is read from the base branch, so a PR can't change the commands that check it. Keep the explanation for people in `CLAUDE.md`, pointing to the file. `/babysit-pr` asks before running them, and shows what `verify-local.sh --list <pr>` prints: the commands a run would execute, or the status it would post and why. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
 
 ```sh
 skills/babysit-pr/scripts/verify-local.sh --list 12
@@ -82,7 +75,7 @@ skills/babysit-pr/scripts/verify-local.sh --list 12
 
 It ends with the command that runs exactly what it showed, such as `to run: skills/babysit-pr/scripts/verify-local.sh 12 <head sha> <base sha>`. Run that. If the PR's head or the base branch has moved since, it refuses without posting anything, and you run `--list` again.
 
-It reads the commands from the base branch's `CLAUDE.md`, runs them in a temporary worktree at the PR's head commit, and posts the commit status `local-verification` (`success` or `failure`) with the output as a PR comment. Make that status a required check in the default branch's ruleset. It refuses PRs from forks and from authors without write access, since it runs their code on your machine. The status is the report of whoever posted it: any account with push access can post one, the agent's included. `verify-local.sh` and `/babysit-pr` only trust one posted by their own `gh` account. Your review of the diff is the gate, not the status. On an agent's PR, `verify-local.sh` runs code the agent wrote with the credentials of whoever runs it, so run it in the agent's environment, or yourself only after reading the diff.
+It reads the commands from the base branch's `.claude/before-merging`, runs them in a temporary worktree at the PR's head commit, and posts the commit status `local-verification` (`success` or `failure`) with the output as a PR comment. Make that status a required check in the default branch's ruleset. It refuses PRs from forks and from authors without write access, since it runs their code on your machine. The status is the report of whoever posted it: any account with push access can post one, the agent's included. `verify-local.sh` and `/babysit-pr` only trust one posted by their own `gh` account. Your review of the diff is the gate, not the status. On an agent's PR, `verify-local.sh` runs code the agent wrote with the credentials of whoever runs it, so run it in the agent's environment, or yourself only after reading the diff.
 
 ## Layout
 
