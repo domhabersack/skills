@@ -452,3 +452,17 @@ grep -qF "description=$cant_read touch \"\$MARK\" 1\\015" "$CALLS" || fail "shou
 code=0
 out="$("$script" --list 7 2>&1)" || code=$?
 [[ $code == 0 && "$out" == *"would post failure: $cant_read"* ]] || fail "--list should print the failure, got $code: $out"
+
+# bash runs a # line as a no-op, so a file of only comments posted success
+# with nothing checked. Comment lines are skipped like blank lines.
+name="comment lines are skipped"
+commands "$dir/commented" '# the evals' '  # indented' 'touch "$MARK"'
+setup "$dir/commented"
+code=0
+listed_out="$("$script" --list 7 2>&1)" || code=$?
+[[ $code == 0 && "$listed_out" != *'#'* ]] || fail "--list should not show comments, got $code: $listed_out"
+run
+[[ $code == 0 && -e "$MARK" ]] || fail "should run the command after the comments, got $code: $out"
+grep -q "description=passed: 1 before-merge commands" "$CALLS" || fail "should count one command: $(cat "$CALLS")"
+
+refused "a file of only comments" "nothing in .claude/before-merging on main; write none if there are no checks" '# no checks yet\n\n  # touch "$MARK"\n'
