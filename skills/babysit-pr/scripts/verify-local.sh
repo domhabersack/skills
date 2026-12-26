@@ -30,6 +30,7 @@ else
   want_base="$3"
 fi
 pr="$1"
+[[ "$pr" =~ ^[0-9]+$ ]] || usage
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 "$(dirname "$0")/trusted-pr.sh" "$pr" || exit 1
 view="$(gh pr view "$pr" --json headRefOid,baseRefName)"
@@ -57,21 +58,26 @@ post_status() {
 }
 
 # In --list, every outcome ends with the command that runs exactly it.
-run_line() { [[ $list == no ]] || echo "to run: $0 $pr $sha $(git rev-parse "$base_ref")"; }
+# The script path is quoted, so the line runs as printed from any path.
+run_line() { [[ $list == no ]] || printf 'to run: %q %s %s %s\n' "$0" "$pr" "$sha" "$(git rev-parse "$base_ref")"; }
 
-# refuse <description>: posts failure for a list it won't run. With --list
-# that is the answer, not an error.
-# A quoted line shows each byte outside printable ASCII in octal, so it can't
-# rewrite the message in a terminal.
-refuse() {
-  post_status failure "$(printf '%s' "$1" | LC_ALL=C awk '
+# octal <text>: shows each byte outside printable ASCII in octal, so a quoted
+# line or branch name can't rewrite the message in a terminal.
+octal() {
+  printf '%s' "$1" | LC_ALL=C awk '
     BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i }
     { out = ""
       for (i = 1; i <= length($0); i++) {
         ch = substr($0, i, 1)
         out = out (ch ~ /[ -~]/ ? ch : sprintf("\\%03o", ord[ch]))
       }
-      printf "%s%s", (NR > 1 ? "\\012" : ""), out }')"
+      printf "%s%s", (NR > 1 ? "\\012" : ""), out }'
+}
+
+# refuse <description>: posts failure for a list it won't run. With --list
+# that is the answer, not an error.
+refuse() {
+  post_status failure "$(octal "$1")"
   [[ $list == no ]] || { run_line; exit 0; }
   exit 1
 }
@@ -90,7 +96,7 @@ if [[ "$(git rev-parse "$head_ref")" != "$sha" ]]; then
 fi
 # The owner said yes to what --list showed, so run nothing else.
 if [[ $list == no && ( "$want_head" != "$sha" || "$want_base" != "$(git rev-parse "$base_ref")" ) ]]; then
-  echo "PR #$pr or $base moved since --list; run --list again"
+  echo "PR #$pr or $(octal "$base") moved since --list; run --list again"
   exit 1
 fi
 
