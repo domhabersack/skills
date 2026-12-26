@@ -351,7 +351,7 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
 
 34. Fail on every line that says "before merging" other than the plain label (R14 as revised after the twelfth review).
     - Test first: in `tests/babysit-pr/verify-local.test.sh`, the review's `refused "a second list under a bold label"`, `refused "a label with a doubled space"` and `refused "a label with a non-breaking space"`. They fail with `should fail, got 0: local-verification success: …`.
-    - Fix: in the awk reader, scan every line but the plain label's (`i != at`), after turning each non-breaking space (`\302\240`) and each run of spaces and tabs into one space and lowercasing it, for `before merging`. It runs before the layout checks, so a valid list can't hide it.
+    - Fix: in the awk reader, scan every line that doesn't start with `Before merging:` after any indentation (so two labels still fail as can't-find, which `verify-local.test.sh` "two Before merging lines" expects; the step first said `i != at`), after turning each non-breaking space (`\302\240`) and each run of spaces and tabs into one space and lowercasing it, for `before merging`. It runs before the layout checks, so a valid list can't hide it.
     - Files: `tests/babysit-pr/verify-local.test.sh`, `skills/babysit-pr/scripts/verify-local.sh`, `README.md` (the Before merging paragraph says prose fails too).
     - Example to copy: `tests/babysit-pr/verify-local.test.sh`, the `refused "a bold label after a fenced shell comment"` case.
     - Commits: `test(babysit-pr): reproduce labels a plain list or odd spaces hide`, then `fix(babysit-pr): fail on any other line that says before merging`
@@ -361,6 +361,34 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
     - Rewrite the `verify-local.sh` Changes bullet against the diff (symlinks fail, the whole-file scan, step 34), correct the `--fail-fast` claim, and put the head SHA above fresh `tests/run.sh` and lint output. Untick the eval box until the owner reruns them.
     - Commit: none
     - Also add the code reviewer's line to `CLAUDE.md` in a new `## Things Claude gets wrong` section at the end (owner's choice after the twelfth review), commit `docs: refresh the PR description after the last commit`.
+
+36. Fail on any other line containing "merging", and fail when the file can't be read (R14 as revised after the thirteenth review).
+    - Test first: in `tests/babysit-pr/verify-local.test.sh`, the review's five `refused` cases (a label wrapped onto two lines, alone and next to a valid list; `Before&nbsp;merging:`; U+202F; `**Before** merging:`), plus "a Latin-1 byte under a UTF-8 locale": a valid list with a `false` command and a `\351` byte, run with `LC_ALL=en_US.UTF-8`, which must post `failure` "can't read CLAUDE.md on main" and run nothing. They fail with `should fail, got 0: local-verification success: …`.
+    - Fix: replace the whitespace-folding scan with `tolower(line[i]) ~ /merging/` on every line that doesn't start with `Before merging:`. Run the reader as `LC_ALL=C awk`, capture its output into a variable first instead of reading it through `< <(...)`, and post `failure` "can't read CLAUDE.md on $base" when `git show` or awk exits non-zero.
+    - Files: `tests/babysit-pr/verify-local.test.sh`, `skills/babysit-pr/scripts/verify-local.sh`, `README.md`
+    - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:56` (a failure posted before anything runs).
+    - Commits: `test(babysit-pr): reproduce labels and bytes the reader misses`, then `fix(babysit-pr): fail on any other line that says merging`
+
+37. Add `--list` to `verify-local.sh` (R12).
+    - Test first: "--list prints the commands" (this repo's layout with `touch "$MARK"`: prints the command, `$CALLS` has no status, `$MARK` doesn't exist) and "--list prints the failure it would post" (a refused layout: prints `would post failure: can't read …`, no status).
+    - Fix: accept `--list <pr>`. `post_status` prints `would post <state>: <description>` and calls no API in list mode, and after the placeholder check the script prints the commands and exits 0 before making the worktree. The already-verified check is skipped in list mode.
+    - Files: `tests/babysit-pr/verify-local.test.sh`, `skills/babysit-pr/scripts/verify-local.sh`
+    - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:36-40` (`post_status`).
+    - Commits: `test(babysit-pr): describe verify-local.sh --list`, then `feat(babysit-pr): add a --list mode to verify-local.sh`
+
+38. Show the script's reading in `/babysit-pr` step 4 (R6).
+    - Test first: none: an instruction change (spec Decisions, Instruction changes).
+    - Fix: step 4 runs `scripts/verify-local.sh --list <pr>` and shows the owner what it printed, in place of `git fetch` and `git show`, then asks as before. README's Before merging paragraph names the "merging" rule and `--list`.
+    - Files: `skills/babysit-pr/SKILL.md`, `README.md`
+    - Commit: `fix(babysit-pr): show the owner what verify-local.sh would do`
+
+39. Bring the PR description up to the head.
+    - Test first: none: no behavior change.
+    - Add the code reviewer's line about fixing every spelling a parser misreads to `CLAUDE.md` under `## Things Claude gets wrong` (owner's choice after the thirteenth review), commit `docs: fix every spelling a parser misreads, not only the reported one`.
+    - Correct the scratch-repo sentence about what `SKILL.md` changed since `d853e52`, paste the C-locale run or drop the claim, list the `CLAUDE.md` section under Changes, fix the stale "last run" and "Live at the head" wording, and put the head SHA above fresh output.
+    - Commit: none
+
+After step 39, `tests/run.sh` and both lint commands run at the head. Steps 36 to 38 change `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
 After step 35, `tests/run.sh` and both lint commands run at the head. Steps 33 and 34 change `skills/babysit-pr/`, so `evals/run.sh babysit-pr pr-babysitter` runs again before merging, when the owner asks (CLAUDE.md).
 
