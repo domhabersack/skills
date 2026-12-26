@@ -55,3 +55,7 @@ Before merging:
   PASS sonnet adopt-ai-sdlc/plain: loaded before the first change in 8/8 (target 7), loaded in 0/8 near-misses (target 0)
   PASS opus adopt-ai-sdlc/plain: loaded before the first change in 8/8 (target 7), loaded in 0/8 near-misses (target 0)
   ```
+
+## Things Claude gets wrong
+
+- After the last commit, a simplifier's refactor included, update the PR description: put that SHA above the test and lint output, and check every Changes bullet against the diff.
