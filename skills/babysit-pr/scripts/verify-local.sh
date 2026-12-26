@@ -193,7 +193,9 @@ for command in "${commands[@]}"; do
   # out of the command's share too: if they don't fit beside the output, a
   # third of the share does, since no run in it can be longer than that.
   for cut in "$share" "$((share / 3))"; do
-    tail -n 50 "$work/output" | tail -c "$cut" | { iconv -c -f UTF-8 -t UTF-8 || true; } >"$work/shown"
+    # awk stops reading a line at a NUL, so NULs become "?" before anything is
+    # measured: the fence is sized on exactly the text that is posted.
+    tail -n 50 "$work/output" | tail -c "$cut" | LC_ALL=C tr '\000' '?' | { iconv -c -f UTF-8 -t UTF-8 || true; } >"$work/shown"
     longest="$(awk '{ while (match($0, /`+/)) { if (RLENGTH > m) m = RLENGTH; $0 = substr($0, RSTART + RLENGTH) } } END { print m + 0 }' "$work/shown")"
     fence_length=$((longest >= 4 ? longest + 1 : 4))
     (($(wc -c <"$work/shown") + 2 * fence_length <= share + 8)) && break
