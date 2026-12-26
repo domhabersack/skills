@@ -6,15 +6,22 @@
 # Refuses PRs from forks and from authors without write access, since it runs
 # their code here. No model runs in it.
 #
-# Usage: verify-local.sh <pr>   (from inside a clone of the repository)
-# Exit codes: 0 verified or already verified, 1 failed or refused, 2 usage error.
+# Usage: verify-local.sh [--list] <pr>   (from inside a clone of the repository)
+# --list prints what a run would do and posts and runs nothing.
+# Exit codes: 0 verified, already verified or listed, 1 failed or refused,
+# 2 usage error.
 set -euo pipefail
 
 usage() {
-  sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,12s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
+list=no
+if [[ "${1:-}" == --list ]]; then
+  list=yes
+  shift
+fi
 [[ $# == 1 ]] || usage
 pr="$1"
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
@@ -24,19 +31,33 @@ sha="$(jq -r .headRefOid <<<"$view")"
 base="$(jq -r .baseRefName <<<"$view")"
 
 # Anyone with push access can post this status, so only this account's counts.
-login="$(gh api user | jq -r .login)"
-latest="$(gh api "repos/$repo/commits/$sha/statuses" |
-  jq -r '[.[] | select(.context == "local-verification")][0] | "\(.state) \(.creator.login)"')"
-if [[ "$latest" == "success $login" ]]; then
-  echo "already verified: $sha has local-verification success by @$login"
-  exit 0
+if [[ $list == no ]]; then
+  login="$(gh api user | jq -r .login)"
+  latest="$(gh api "repos/$repo/commits/$sha/statuses" |
+    jq -r '[.[] | select(.context == "local-verification")][0] | "\(.state) \(.creator.login)"')"
+  if [[ "$latest" == "success $login" ]]; then
+    echo "already verified: $sha has local-verification success by @$login"
+    exit 0
+  fi
 fi
 
 # post_status <state> <description>: GitHub cuts descriptions at 140 characters.
 post_status() {
+  if [[ $list == yes ]]; then
+    echo "would post $1: $2"
+    return
+  fi
   gh api "repos/$repo/statuses/$sha" -f state="$1" -f context=local-verification \
     -f description="${2:0:140}" >/dev/null
   echo "local-verification $1: $2"
+}
+
+# refuse <description>: posts failure for a list it won't run. With --list
+# that is the answer, not an error.
+refuse() {
+  post_status failure "$1"
+  [[ $list == no ]] || exit 0
+  exit 1
 }
 
 # Fetch the base and the PR head into refs of their own, so the base's
@@ -54,8 +75,7 @@ fi
 # A symlinked CLAUDE.md fails: git show prints the link's text, and the
 # file /babysit-pr shows the owner must be the file read here.
 if [[ "$(git ls-tree --full-tree "$base_ref" -- CLAUDE.md)" == 120000* ]]; then
-  post_status failure "CLAUDE.md on $base is a symlink; replace it with the file it points to"
-  exit 1
+  refuse "CLAUDE.md on $base is a symlink; replace it with the file it points to"
 fi
 
 # The commands of the one layout R14 accepts: the file's only
@@ -98,8 +118,7 @@ if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
     for (i = 1; i <= items; i++) print command[i]
   }
 ')"; then
-  post_status failure "can't read CLAUDE.md on $base"
-  exit 1
+  refuse "can't read CLAUDE.md on $base"
 fi
 commands=()
 if [[ -n "$listed" ]]; then
@@ -114,16 +133,18 @@ if [[ ${#commands[@]} == 0 ]]; then
 fi
 for command in "${commands[@]}"; do
   if [[ "$command" == $'\002' ]]; then
-    post_status failure "can't find the Before merging list under ## Verifying your work"
-    exit 1
+    refuse "can't find the Before merging list under ## Verifying your work"
   elif [[ "$command" == $'\001'* ]]; then
-    post_status failure "can't read Before merging command: ${command#$'\001'}"
-    exit 1
+    refuse "can't read Before merging command: ${command#$'\001'}"
   elif [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then
-    post_status failure "placeholder in Before merging command: $command"
-    exit 1
+    refuse "placeholder in Before merging command: $command"
   fi
 done
+if [[ $list == yes ]]; then
+  echo "would run, in order, at $sha:"
+  printf '  %s\n' "${commands[@]}"
+  exit 0
+fi
 
 work="$(mktemp -d)"
 cleanup() {
