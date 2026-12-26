@@ -127,8 +127,11 @@ if [[ -n "$bad" ]]; then
 fi
 
 commands=()
+# Blank lines and comments, whose first character other than a space is #,
+# are skipped, so a file of only comments has no command.
 while IFS= read -r command || [[ -n "$command" ]]; do
-  [[ -z "${command// /}" ]] || commands+=("$command")
+  trimmed="${command#"${command%%[! ]*}"}"
+  [[ -z "$trimmed" || "$trimmed" == "#"* ]] || commands+=("$command")
 done < <(git show "$base_ref:$file")
 
 # Success without running anything takes an explicit none, so an empty file
