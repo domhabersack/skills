@@ -560,6 +560,7 @@ export GIT_ASKPASS=/usr/local/bin/owner-askpass
 clone config core.sshCommand 'ssh -i ~/.ssh/owner_key'
 : >"$dir/empty.gitconfig"
 clone config include.path "$dir/empty.gitconfig"
+clone config 'includeIf.onbranch:agent/**.path' "$dir/empty.gitconfig"
 clone config --add credential.https://github.com.helper store
 run
 unset GIT_ASKPASS

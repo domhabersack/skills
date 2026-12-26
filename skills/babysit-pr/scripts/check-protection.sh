@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Decides whether the pr-babysitter agent may work on a PR: only when GitHub's
 # rulesets on the PR's base branch hold the owner's gate for the gh account in
-# use, which git push from this clone must authenticate as too. /babysit-pr
-# runs it from the clone before it hands a PR to the agent. It only reads and
-# changes nothing.
+# use. Which credentials git push uses is left to the agent's isolation
+# (README). /babysit-pr runs it from the clone before it hands a PR to the
+# agent. It only reads and changes nothing.
 #
 # Usage: check-protection.sh <owner/repo> <base branch>
 # Exit codes: 0 protected, 1 refused (each missing setting on stdout),
