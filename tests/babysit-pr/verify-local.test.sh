@@ -457,8 +457,8 @@ GIT
 chmod +x "$dir/race-bin/git"
 code=0
 out="$(PATH="$dir/race-bin:$PATH" "$script" 7 2>&1)" || code=$?
-[[ -e "$MARK" ]] || ! grep -q 'state=success' "$CALLS" ||
-  fail "posted success without running the Before merging command, got $code: $out / $(cat "$CALLS")"
+[[ $code == 0 && -e "$MARK" ]] && grep -q "^status $sha .*state=success" "$CALLS" ||
+  fail "the run should pass with its command run, got $code: $out / $(cat "$CALLS")"
 
 # --list says what a run would do, and a run on a SHA this account already
 # verified runs nothing, so --list shouldn't offer to run the commands.
@@ -468,7 +468,7 @@ setup "$dir/list-verified.md"
 echo '[{"context": "local-verification", "state": "success", "creator": {"login": "agent-bot"}}]' >"$STATUSES"
 code=0
 listed_out="$("$script" --list 7 2>&1)" || code=$?
+[[ $code == 0 && "$listed_out" == "already verified"* ]] ||
+  fail "--list should print already verified, got $code: $listed_out"
 run
 [[ "$out" == "already verified"* ]] || fail "the run itself should skip: $out"
-[[ "$listed_out" != *"would run"* ]] ||
-  fail "--list should say what the run does ($out), not: $listed_out"
