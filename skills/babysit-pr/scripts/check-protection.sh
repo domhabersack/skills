@@ -175,7 +175,7 @@ while IFS= read -r url; do
   push_urls+=("$url")
 done < <(git remote get-url --push --all origin 2>/dev/null || true)
 
-for var in GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS; do
+for var in GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS SSH_ASKPASS; do
   [[ -z "${!var+set}" ]] || missing+=("$push: $var is set, so git can use other credentials; unset it")
 done
 for netrc in .netrc _netrc; do
@@ -202,6 +202,9 @@ while IFS= read -r -d '' entry; do
     *.extraheader) missing+=("$push: $key sends its own credentials (an http.extraHeader); remove it") ;;
     core.sshcommand) missing+=("$push: $key picks its own SSH command and key; remove it") ;;
     core.askpass) missing+=("$push: $key can supply other credentials; remove it") ;;
+    # An include can apply settings only on the branch the agent pushes from,
+    # which this check, run before that branch is checked out, never sees.
+    include.* | includeif.*) missing+=("$push: $key can change git settings on another branch; remove it") ;;
     credential.https://gist.github.com.helper) ;;
     credential.https://github.com.helper)
       if [[ -z "$value" ]]; then
