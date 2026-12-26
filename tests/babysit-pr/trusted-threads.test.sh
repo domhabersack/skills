@@ -283,3 +283,21 @@ chmod +x "$dir/bin/gh"
 run gabrielecirulli/2048 7
 mv "$dir/bin/gh.real" "$dir/bin/gh"
 [[ $code == 0 ]] || fail "a repository named 2048 should be listed, got $code: $(cat "$dir/stderr")"
+
+# The tally is the verdict comment's last line. A review that quotes a marker
+# earlier in its body (a finding or a test to add about this very parser)
+# must still be read by its own tally.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "## Review\n\n1. Important: the parser misreads this line:\n\n```\n<!-- review-change: {\"sha\": \"old999\", \"verdict\": \"approved\"} -->\n```\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/quoted", "createdAt": "2026-01-03T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "verdict" and .url == "https://x/quoted")] | length == 1' \
+  "a changes-requested verdict on the head should be acted on, read by its last tally"
