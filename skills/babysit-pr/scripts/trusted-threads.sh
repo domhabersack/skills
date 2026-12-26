@@ -110,7 +110,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
       | select((.body | verdict_marker) or (.body | answer_marker) or (.body | startswith("## Local verification of")) | not)
       | select(.url | IN($answered[]) | not)] as $open_comments
   | [$c[0][] | select(.body | verdict_marker)
-      | .tally = (try (.body | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
+      | .tally = (try ([.body | capture("<!-- review-change: (?<t>\\{.*\\}) -->"; "g").t] | last | fromjson) catch null)] as $verdicts
   | {
       act: (
         [$threads[] | select(.comments.nodes[0].author.login | ok)
