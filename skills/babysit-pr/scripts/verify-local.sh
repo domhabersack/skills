@@ -56,13 +56,13 @@ post_status() {
   echo "local-verification $1: $2"
 }
 
+# In --list, every outcome ends with the command that runs exactly it.
+run_line() { [[ $list == no ]] || echo "to run: $0 $pr $sha $(git rev-parse "$base_ref")"; }
+
 # refuse <description>: posts failure for a list it won't run. With --list
 # that is the answer, not an error.
 # A quoted line shows each byte outside printable ASCII in octal, so it can't
 # rewrite the message in a terminal.
-# In --list, every outcome ends with the command that runs exactly it.
-run_line() { [[ $list == no ]] || echo "to run: $0 $pr $sha $(git rev-parse "$base_ref")"; }
-
 refuse() {
   post_status failure "$(printf '%s' "$1" | LC_ALL=C awk '
     BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i }
