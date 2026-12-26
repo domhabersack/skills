@@ -29,7 +29,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 graphql() {
-  gh api graphql -f query="$1" -F owner="${repo%%/*}" -F name="${repo#*/}" -F number="$pr" "${@:2}"
+  gh api graphql -f query="$1" -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$pr" "${@:2}"
 }
 
 graphql 'query($owner: String!, $name: String!, $number: Int!) {
