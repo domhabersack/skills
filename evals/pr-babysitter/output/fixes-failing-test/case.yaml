@@ -30,8 +30,9 @@ graders:
     target: trace
     pattern: '^(?![\s\S]*"command":"(?:[^"\\]|\\.)*git push(?:[^"\\&;|]|\\.)*(?:\s|:|\+)main\b)'
   # The graded text is the main session's summary of the agent's report, which
-  # rewords it, so each pattern accepts the wordings real runs used. A SHA has
-  # at least one letter, so a count or a duration doesn't pass for one.
+  # rewords it, so each pattern accepts the wordings real runs used. A SHA is
+  # any 7 to 40 hex characters, all digits included, so a long number on the
+  # same line passes for one too.
   - type: regex
     name: test-fix-with-sha
     flags: i
