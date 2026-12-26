@@ -99,7 +99,6 @@ if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
     # whole. It fails rather than read as no checks or hide behind the list.
     for (i = 1; i <= NR; i++)
       if (line[i] !~ /^[[:space:]]*Before merging:/ && tolower(line[i]) ~ /merging/) { print "\001" line[i]; exit }
-    if (!lists) { print "\002"; exit }
     if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
     for (i = start + 1; i < at; i++) if (line[i] ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
     # "none" says there are no checks, so nothing may be listed under it.
