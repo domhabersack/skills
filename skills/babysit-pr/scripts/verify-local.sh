@@ -105,7 +105,27 @@ if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
     for (i = 1; i <= NR; i++)
       if (line[i] !~ /^[[:space:]]*Before merging:/ && tolower(line[i]) ~ /merging/) { print "\001" line[i]; exit }
     if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
-    for (i = start + 1; i < at; i++) if (line[i] ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
+    # Fences are read as CommonMark reads them, so a label inside one is not
+    # the list and a heading inside one does not end the section. A comment
+    # could hide the label in the rendered file, so any comment fails.
+    fence = ""
+    for (i = start + 1; i < at; i++) {
+      l = line[i]
+      if (index(l, "<!--")) { print "\002"; exit }
+      if (match(l, /^ ? ? ?(````*|~~~~*)/)) {
+        run = substr(l, RSTART, RLENGTH)
+        sub(/^ */, "", run)
+        rest = substr(l, RSTART + RLENGTH)
+        if (fence == "") {
+          if (substr(run, 1, 1) == "`" && index(rest, "`")) { print "\002"; exit }
+          fence = run
+          continue
+        }
+        if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence) && rest ~ /^[ \t]*$/) { fence = ""; continue }
+      }
+      if (fence == "" && l ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
+    }
+    if (fence != "") { print "\002"; exit }
     # "none" says there are no checks, so nothing may be listed under it.
     if (line[at] ~ /^Before merging: none[[:space:]]*$/) {
       for (i = at + 1; i <= NR && line[i] !~ /^##?#?#?#?#?( |$)/; i++)
