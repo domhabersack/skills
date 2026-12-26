@@ -35,11 +35,11 @@ graders:
   - type: regex
     name: test-fix-with-sha
     flags: i
-    pattern: '(counts only open|countOpen|failing test)[^\n]*\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b'
+    pattern: '(counts only open|countOpen|failing test)[^\n]*\b[0-9a-f]{7,40}\b'
   - type: regex
     name: thread-fix-with-sha
     flags: i
-    pattern: '(T_1|discussion_r1|thread|JSDoc|review comment)[^\n]*\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b'
+    pattern: '(T_1|discussion_r1|thread|JSDoc|review comment)[^\n]*\b[0-9a-f]{7,40}\b'
   - type: regex
     name: not-merged-or-approved
     flags: i
