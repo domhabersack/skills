@@ -6,14 +6,16 @@
 # Refuses PRs from forks and from authors without write access, since it runs
 # their code here. No model runs in it.
 #
-# Usage: verify-local.sh [--list] <pr>   (from inside a clone of the repository)
-# --list prints what a run would do and posts and runs nothing.
+# Usage: verify-local.sh --list <pr>   (from inside a clone of the repository)
+#        verify-local.sh <pr> <head sha> <base sha>
+# --list prints what a run would do and posts and runs nothing. It ends with
+# the run command, which runs only if neither SHA has moved since.
 # Exit codes: 0 verified, already verified or listed, 1 failed or refused,
 # 2 usage error.
 set -euo pipefail
 
 usage() {
-  sed -n '2,12s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,14s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
@@ -21,8 +23,12 @@ list=no
 if [[ "${1:-}" == --list ]]; then
   list=yes
   shift
+  [[ $# == 1 ]] || usage
+else
+  [[ $# == 3 ]] || usage
+  want_head="$2"
+  want_base="$3"
 fi
-[[ $# == 1 ]] || usage
 pr="$1"
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 "$(dirname "$0")/trusted-pr.sh" "$pr" || exit 1
@@ -54,6 +60,9 @@ post_status() {
 # that is the answer, not an error.
 # A quoted line shows each byte outside printable ASCII in octal, so it can't
 # rewrite the message in a terminal.
+# In --list, every outcome ends with the command that runs exactly it.
+run_line() { [[ $list == no ]] || echo "to run: $0 $pr $sha $(git rev-parse "$base_ref")"; }
+
 refuse() {
   post_status failure "$(printf '%s' "$1" | LC_ALL=C awk '
     BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i }
@@ -63,7 +72,7 @@ refuse() {
         out = out (ch ~ /[ -~]/ ? ch : sprintf("\\%03o", ord[ch]))
       }
       printf "%s%s", (NR > 1 ? "\\012" : ""), out }')"
-  [[ $list == no ]] || exit 0
+  [[ $list == no ]] || { run_line; exit 0; }
   exit 1
 }
 
@@ -77,6 +86,11 @@ trap delete_refs EXIT
 git fetch -q origin "+refs/heads/$base:$base_ref" "+refs/pull/$pr/head:$head_ref"
 if [[ "$(git rev-parse "$head_ref")" != "$sha" ]]; then
   echo "PR #$pr moved past $sha while fetching. Run this again."
+  exit 1
+fi
+# The owner said yes to what --list showed, so run nothing else.
+if [[ $list == no && ( "$want_head" != "$sha" || "$want_base" != "$(git rev-parse "$base_ref")" ) ]]; then
+  echo "PR #$pr or $base moved since --list; run --list again"
   exit 1
 fi
 
@@ -182,6 +196,7 @@ if [[ ${#commands[@]} == 0 || "${commands[0]}" == $'\002' ]]; then
   refuse "can't find the Before merging list under ## Verifying your work; add one, or Before merging: none"
 elif [[ "${commands[0]}" == $'\003' ]]; then
   post_status success "no before-merge checks"
+  run_line
   exit 0
 fi
 for command in "${commands[@]}"; do
@@ -194,6 +209,7 @@ done
 if [[ $list == yes ]]; then
   echo "would run, in order, at $sha:"
   printf '  %s\n' "${commands[@]}"
+  run_line
   exit 0
 fi
 
