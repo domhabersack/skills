@@ -146,6 +146,11 @@ for command in "${commands[@]}"; do
     refuse "placeholder in before-merge command: $command"
   fi
 done
+# Each command's own lines in the comment take its length plus at most 120
+# characters, so past 60000 the comment can't fit GitHub's limit (R19).
+budget=60000
+for command in "${commands[@]}"; do budget=$((budget - ${#command} - 120)); done
+((budget >= 0)) || refuse "too many before-merge commands to report in one comment; shorten $file"
 if [[ "${commands[0]}" == none ]]; then
   post_status success "no before-merge checks"
   run_line
@@ -169,12 +174,10 @@ trap cleanup EXIT
 git -c core.sparseCheckout=false worktree add -q --detach "$work/tree" "$sha"
 
 comment="$work/comment.md"
-# GitHub rejects comments over 65536 characters, so the outputs share what
-# is left of 60000 bytes after each command's line, header and fences, each
-# cut back to whole UTF-8 characters.
-budget=60000
-for command in "${commands[@]}"; do budget=$((budget - ${#command} - 120)); done
-share=$((budget > 0 ? budget / ${#commands[@]} : 0))
+# GitHub rejects comments over 65536 characters, so the outputs share the
+# budget left after each command's own lines, each cut back to whole UTF-8
+# characters.
+share=$((budget / ${#commands[@]}))
 printf '## Local verification of %s\n\n' "$sha" >"$comment"
 result=success
 description="passed: ${#commands[@]} before-merge commands"
