@@ -588,6 +588,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:192-197` (the fence it builds from the shown output instead)
     - Conventions: test first, test committed on its own; macOS bash 3.2 and BWK awk
     - Commits: `test(babysit-pr): reproduce output closing its fence early`, `fix(babysit-pr): fence output longer than any backticks in it`
+    - As built: a longer fence also takes up the comment's budget, so a second test, "output that is one long run of backticks" (a 40,000-backtick line, then a line that must stay in the block and a comment under 65,536 characters), went in on its own as `test(babysit-pr): reproduce a long run of backticks in the output`. The fix cuts a command's output to a third of its share when the output and both fences wouldn't fit in the share, which no run of backticks can then outgrow.
 75. Cover `includeIf` and correct the header (R10, AC1).
     - Test first: none: the case passes already, since the script reads no git config. `tests/babysit-pr/check-protection.test.sh` "settings left to isolation" adds an `includeIf "onbranch:agent/**"` include beside the `include.path`, as AC1 names it. The header of `check-protection.sh`, which is also its usage text, stops saying `git push` must authenticate as the `gh` account.
     - Files: `tests/babysit-pr/check-protection.test.sh`, `skills/babysit-pr/scripts/check-protection.sh` (comment only)
