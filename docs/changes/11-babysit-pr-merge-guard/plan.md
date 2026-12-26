@@ -554,6 +554,23 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: `CLAUDE.md` (the "As built" line reworded to include a simplifier's refactor, at the owner's choice), the PR description: the Changes bullets checked against the diff (five `CLAUDE.md` lines), `gh pr checks 6` pasted for AC8, AC5 and AC6 saying which part of their earlier runs still holds, AC7 with step 67's run, and the head's output.
     - Commit: `docs: count a simplifier's refactor as built work`
 
+69. Cut the clone check to two sanity checks (R10, as revised after the eighteenth review).
+    - Test first: `tests/babysit-pr/check-protection.test.sh` "settings left to isolation": with the protected setup plus a `~/.netrc`, `GIT_ASKPASS`, `core.sshCommand`, an `includeIf` include, a second credential helper after gh's reset, and (in a second case) an SSH origin whose key greets another account, the check exits 0 and names none of them. The same commit deletes the cases for the refusals approved R10 removes (the `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_ASKPASS` and `SSH_ASKPASS` loop, `~/.netrc` and `~/_netrc`, `core.sshCommand`, `core.askPass`, extraheaders, includes, helpers, the reset, `useHttpPath`, gh's helper path and quoting, `GIT_CONFIG_COUNT`, the SSH greeting), because approved R10 no longer has them. It keeps one `gh` login, no `origin`, a second push URL, another repository's URL, and the URL's credentials not printed. Against the current script the new case fails.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/check-protection.sh:161-165` (the one-login check, which stays as it is)
+    - Conventions: test first, test committed on its own; macOS bash 3.2
+    - Commits: `test(babysit-pr): expect the clone check to leave credentials to isolation`, `fix(babysit-pr): check only the gh login and origin in the clone`
+70. Docs (R11).
+    - Test first: none: no behavior change.
+    - Files: `README.md` (the section's opening sentence and steps 5 and 6: `origin` is the repository and `gh` has one login, and isolation is what keeps the owner's credentials away, with the check no longer refusing other git settings)
+    - Commit: `docs: leave the agent's credentials to isolation`
+71. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: the Changes bullet for `check-protection.sh`, AC1, the nineteenth-round section with the failing output, and the head's output.
+    - Commit: none
+
+After step 71, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 68, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 64, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
