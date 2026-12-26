@@ -526,6 +526,17 @@ in_code() {
 [[ "$(in_code 'cc @octocat </details>')" == yes ]] ||
   fail "the command's output should stay inside its code block: $(cat "$COMMENT")"
 
+# A fence one longer than the output's longest run of backticks adds twice
+# that run to the comment, so output that is one long run must still fit.
+name="output that is one long run of backticks"
+commands "$dir/backticks" "printf '%40000s\\n' '' | tr ' ' '\`'; echo 'cc @octocat after'"
+setup "$dir/backticks"
+run
+[[ $code == 0 && -e "$COMMENT" ]] || fail "should succeed and comment: $out"
+[[ "$(wc -c <"$COMMENT" | tr -d ' ')" -le 65536 ]] ||
+  fail "the comment should fit GitHub's 65536-character limit, got $(wc -c <"$COMMENT" | tr -d ' ')"
+[[ "$(in_code 'cc @octocat after')" == yes ]] || fail "the line after the backticks should stay inside its code block"
+
 # Each command's own lines are always written, so once they fill the budget
 # the comment would pass GitHub's limit however little output it shows (R19).
 too_many="too many before-merge commands to report in one comment; shorten .claude/before-merging"
