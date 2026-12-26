@@ -63,11 +63,12 @@ Run `skills/babysit-pr/scripts/check-protection.sh <owner/repo> <branch>` from a
 Some checks must pass before a merge but are too costly for CI, such as model-graded evals. List them in `.claude/before-merging`, one command per line, with no Markdown:
 
 ```text
+# Model-graded, so too slow and costly for CI
 evals/run.sh babysit-pr
 npm run test:e2e
 ```
 
-Each line runs as it is, in order, and blank lines are skipped. If the repository has no such checks, write `none` as the only line. Anything the script can't read fails the run without running anything: no file, a symlink or a directory in its place, an empty file, `none` next to a command, a `<...>` placeholder, and any byte other than printable ASCII or a line feed, such as a tab, a carriage return from Windows line endings, or an accented letter. The file is read from the base branch, so a PR can't change the commands that check it. Keep the explanation for people in `CLAUDE.md`, pointing to the file. `/babysit-pr` asks before running them, and shows what `verify-local.sh --list <pr>` prints: the commands a run would execute, or the status it would post and why. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
+Each line runs as it is, in order, at the PR's head. Blank lines are skipped, and so are comments: lines whose first character other than a space is `#`. If the repository has no such checks, write `none` as the only line. Anything the script can't read fails the run without running anything: no file, a symlink or a directory in its place, a file with no command (empty, or only comments), `none` next to a command, a `<...>` placeholder, and any byte other than printable ASCII or a line feed, such as a tab, a carriage return from Windows line endings, or an accented letter. The file is read from the base branch, so a PR can't change the commands that check it. Keep the explanation for people in `CLAUDE.md`, pointing to the file. `/babysit-pr` asks before running them, and shows what `verify-local.sh --list <pr>` prints: the commands a run would execute, or the status it would post and why. To run them yourself on a PR, for example one you opened, run this from a clone of the repository:
 
 ```sh
 skills/babysit-pr/scripts/verify-local.sh --list 12
