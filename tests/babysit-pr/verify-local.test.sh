@@ -209,7 +209,7 @@ refused "an item indented by one space" "$cant_read  - \`touch \"\$MARK\"\`" 'Be
 refused "an item indented by two spaces" "$cant_read   - \`touch \"\$MARK\"\`" 'Before merging:' '' '  - `touch "$MARK"`'
 refused "an empty marker" "$cant_read -" 'Before merging:' '' '-' '  `touch "$MARK"`'
 refused "a star marker" "$cant_read * \`true\`" 'Before merging:' '' '- `touch "$MARK"`' '* `true`'
-refused "a tab-indented line" "$cant_read "$'\t'"more" 'Before merging:' '' '- `touch "$MARK"`' $'\tmore'
+refused "a tab-indented line" "$cant_read \\011more" 'Before merging:' '' '- `touch "$MARK"`' $'\tmore'
 refused "an item inside an HTML comment" "$cant_read <!--" 'Before merging:' '' '<!--' '- `touch "$MARK"`' '-->'
 refused "a setext heading" "$cant_read Other" 'Before merging:' '' '- `touch "$MARK"`' '' 'Other' '-----' '' '- `true`'
 refused "text after the list" "$cant_read Then ask." 'Before merging:' '' '- `touch "$MARK"`' 'Then ask.'
@@ -352,7 +352,7 @@ refused "a bold label in a file with two Verifying your work sections" "$cant_re
 refused "a second list under a bold label" "$cant_read **Before merging:**" \
   'Before merging:' '' '- `true`' '' '## Releasing' '' '**Before merging:**' '' '- `touch "$MARK"`'
 refused "a label with a doubled space" "$cant_read Before  merging:" 'Before  merging:' '' '- `touch "$MARK"`'
-refused "a label with a non-breaking space" "$cant_read Before"$'\xc2\xa0'"merging:" $'Before\xc2\xa0merging:' '' '- `touch "$MARK"`'
+refused "a label with a non-breaking space" "$cant_read Before\\302\\240merging:" $'Before\xc2\xa0merging:' '' '- `touch "$MARK"`'
 
 # Any other line that says "merging" fails: wrapping, entities, other spaces
 # and markup all render like the label but keep the word whole.
@@ -360,7 +360,7 @@ refused "a label wrapped onto two lines" "$cant_read merging:" 'Run these checks
 refused "a second list under a label wrapped onto two lines" "$cant_read merging:" \
   'Before merging:' '' '- `true`' '' '## Releasing' '' 'Run these before' 'merging:' '' '- `touch "$MARK"`'
 refused "a label with an &nbsp; entity" "$cant_read Before&nbsp;merging:" 'Before&nbsp;merging:' '' '- `touch "$MARK"`'
-refused "a label with a narrow non-breaking space" "$cant_read Before"$'\xe2\x80\xaf'"merging:" $'Before\xe2\x80\xafmerging:' '' '- `touch "$MARK"`'
+refused "a label with a narrow non-breaking space" "$cant_read Before\\342\\200\\257merging:" $'Before\xe2\x80\xafmerging:' '' '- `touch "$MARK"`'
 refused "a label with only Before in bold" "$cant_read **Before** merging:" '**Before** merging:' '' '- `touch "$MARK"`'
 
 # A byte the locale can't decode made awk exit early, and the empty list read
@@ -405,7 +405,13 @@ refused "a label with markup inside the word" "$cant_find" 'Before merg*ing*:' '
 
 # --list output is shown to the owner, and a carriage return could hide the
 # start of a command behind its end in a terminal.
-refused "a command with a carriage return" "$cant_read - \`touch \"\$MARK\"" 'Before merging:' '' $'- `touch "$MARK"\rnpm test`'
+refused "a command with a carriage return" "$cant_read - \`touch \"\$MARK\"\\015npm test\`" 'Before merging:' '' $'- `touch "$MARK"\rnpm test`'
+# A C1 control (U+009B is CSI as one character) or a bidi override can make a
+# terminal show another command, so only printable ASCII is accepted, and a
+# quoted line shows other bytes in octal.
+refused "a command with a C1 control" "$cant_read - \`touch \"\$MARK\"\\302\\2332K\\302\\233Gnpm test\`" 'Before merging:' '' $'- `touch "$MARK"\xc2\x9b2K\xc2\x9bGnpm test`'
+refused "a command with a bidi override" "$cant_read - \`touch \"\$MARK\" #\\342\\200\\256tset mpn\`" 'Before merging:' '' $'- `touch "$MARK" #\xe2\x80\xaetset mpn`'
+refused "a command with a non-ASCII letter" "$cant_read - \`touch \"\$MARK\" caf\\303\\251\`" 'Before merging:' '' $'- `touch "$MARK" caf\xc3\xa9`'
 
 # Shell strings can't hold a NUL byte, so these files are written with printf
 # escapes. awk cuts a line at its first NUL, so a NUL-led line read as blank and
