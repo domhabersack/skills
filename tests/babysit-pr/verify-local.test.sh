@@ -508,6 +508,33 @@ run
 [[ "$(wc -c <"$COMMENT" | tr -d ' ')" -le 65536 ]] ||
   fail "the comment should fit GitHub's 65536-character limit, got $(wc -c <"$COMMENT" | tr -d ' ')"
 
+# Each command's own lines are always written, so once they fill the budget
+# the comment would pass GitHub's limit however little output it shows (R19).
+too_many="too many before-merge commands to report in one comment; shorten .claude/before-merging"
+too_many_case() {
+  setup "$dir/too-many"
+  run
+  [[ $code == 1 ]] || fail "should fail, got $code: $out"
+  grep -qF "state=failure -f context=local-verification -f description=$too_many" "$CALLS" ||
+    fail "should post the too-many failure: $(cat "$CALLS")"
+  [[ ! -e "$MARK" ]] || fail "should run nothing"
+  [[ ! -e "$COMMENT" ]] || fail "should post no comment, got $(wc -c <"$COMMENT" | tr -d ' ') characters"
+  : >"$CALLS"
+  code=0
+  out="$("$script" --list 7 2>&1)" || code=$?
+  [[ $code == 0 && "$out" == *"would post failure: $too_many"* ]] || fail "--list should print the failure, got $code: $out"
+}
+
+name="690 commands"
+lines=()
+for i in $(seq 1 690); do lines+=(true); done
+commands "$dir/too-many" "${lines[@]}" 'touch "$MARK"'
+too_many_case
+
+name="one very long command"
+commands "$dir/too-many" "true #$(printf '%060000d' 0)" 'touch "$MARK"'
+too_many_case
+
 # The status went up before the comment. If the comment failed, a retry saw
 # this account's success and stopped, so the comment was never posted (R19).
 name="the comment fails, then a retry"
