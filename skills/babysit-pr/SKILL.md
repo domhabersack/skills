@@ -44,7 +44,7 @@ Then read its report:
 
 Only once every check passes and every `act` item is fixed. If any wait on the owner, step 3 already went to step 5: the owner answers first, and verification comes on the next run.
 
-Read the `Before merging:` list under `## Verifying your work` in the base branch's `CLAUDE.md` (`git fetch -q origin <base> && git show FETCH_HEAD:CLAUDE.md`). Ask the owner whether to run them now with `scripts/verify-local.sh <pr>`, naming each command. A person decides when these run, because they can take hours or use up the plan's usage. Never start them unasked. If there are none, say that the script posts `success` without running anything, and ask all the same.
+Read the `Before merging:` list under `## Verifying your work` in the base branch's `CLAUDE.md` (`git fetch -q origin refs/heads/<base> && git show FETCH_HEAD:CLAUDE.md`, the branch by its full ref, so a tag of the same name can't stand in for it). Ask the owner whether to run them now with `scripts/verify-local.sh <pr>`, naming each command. A person decides when these run, because they can take hours or use up the plan's usage. Never start them unasked. If `CLAUDE.md` is a symlink, or a line other than the `Before merging:` label says "before merging", say that the script will post `failure` and why. If there's no list and no such line, say that the script posts `success` without running anything. Ask all the same.
 
 - **Yes:** run `scripts/verify-local.sh <pr>`, and report what it printed. It posts `local-verification` on the head SHA, plus a PR comment with the output.
 - **No:** end with “Waiting on local verification. Run `<path to scripts>/verify-local.sh <pr>` when you're ready.”
