@@ -301,3 +301,64 @@ run octocat/hello 7
 [[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
 act '[.act[] | select(.kind == "verdict" and .url == "https://x/quoted")] | length == 1' \
   "a changes-requested verdict on the head should be acted on, read by its last tally"
+
+# A comment is a verdict only when its last non-blank line is the tally. A
+# write user's later comment that only mentions a tally, such as a request
+# about this very parser, is no verdict: it must neither hide the head's
+# changes-requested verdict nor drop its own request.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "## Review\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/verdict", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Please also log the tally when `<!-- review-change: {...} -->` fails to parse.", "url": "https://x/mention", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "verdict" and .url == "https://x/verdict")] | length == 1' \
+  "the head's changes-requested verdict should be acted on after a comment that mentions a tally"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/mention")] | length == 1' \
+  "a write user's comment that mentions a tally should be acted on"
+
+# The same property in the agent's own reply: an answer that quotes a tally
+# mid-body, its answered marker last, is no verdict either.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "## Review\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->\n", "url": "https://x/verdict", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "teammate"}, "body": "Fixed in 1234567: the tally line\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"approved\"} -->\n\nis now read last.\n\n<!-- babysit-pr: answered https://x/other -->", "url": "https://x/reply", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "verdict" and .url == "https://x/verdict")] | length == 1' \
+  "the head's changes-requested verdict should be acted on after a reply that quotes a tally"
+
+# verify-local.sh's own comment is mostly command output, so markers in it are
+# neither a verdict nor an answer, even as its last line.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "## Review\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/verdict", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Please rename the helper.", "url": "https://x/ask", "createdAt": "2026-01-03T01:00:00Z"},
+    {"author": {"login": "owner"}, "body": "## Local verification of abc123\n\n$ npm test\nexit 0\n\n<!-- babysit-pr: answered https://x/ask -->\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"approved\"} -->", "url": "https://x/local", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "verdict" and .url == "https://x/verdict")] | length == 1' \
+  "a tally in a local verification comment should not replace the head's verdict"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/ask")] | length == 1' \
+  "an answered marker in a local verification comment should not answer anything"
