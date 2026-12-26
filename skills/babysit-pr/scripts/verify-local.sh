@@ -60,10 +60,11 @@ refuse() {
   exit 1
 }
 
-# Fetch the base and the PR head into refs of their own, so the base's
-# CLAUDE.md is read fresh whatever the clone's fetch refspec covers.
-base_ref="refs/verify-local/$pr-base"
-head_ref="refs/verify-local/$pr"
+# Fetch the base and the PR head into refs of this run's own, so the base's
+# CLAUDE.md is read fresh whatever the clone's fetch refspec covers, and
+# another run of the same PR can't delete them.
+base_ref="refs/verify-local/$pr-$$-base"
+head_ref="refs/verify-local/$pr-$$"
 delete_refs() { git update-ref -d "$base_ref" 2>/dev/null || true; git update-ref -d "$head_ref" 2>/dev/null || true; }
 trap delete_refs EXIT
 git fetch -q origin "+refs/heads/$base:$base_ref" "+refs/pull/$pr/head:$head_ref"
