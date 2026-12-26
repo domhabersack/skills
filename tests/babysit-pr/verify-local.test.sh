@@ -504,3 +504,21 @@ listed_out="$("$script" --list 7 2>&1)" || code=$?
   fail "--list should print already verified, got $code: $listed_out"
 run
 [[ "$out" == "already verified"* ]] || fail "the run itself should skip: $out"
+
+# git show prints a tree's entry names, not a file, so a CLAUDE.md that is a
+# directory is no CLAUDE.md, whatever its entries are called.
+name="a CLAUDE.md directory"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/dir.md"
+setup "$dir/dir.md"
+origin="$dir/$name/origin"
+g -C "$origin" rm -q CLAUDE.md
+mkdir "$origin/CLAUDE.md"
+: >"$origin/CLAUDE.md/## Verifying your work"
+: >"$origin/CLAUDE.md/Before merging: none"
+g -C "$origin" add -A
+g -C "$origin" commit -q -m "chore: move the instructions"
+run
+[[ $code == 1 ]] || fail "should fail, got $code: $out"
+grep -qF "description=can't find the Before merging list under ## Verifying your work; add one, or Before merging: none" "$CALLS" ||
+  fail "should post the can't-find failure: $(cat "$CALLS")"
+[[ ! -e "$MARK" ]] || fail "should run nothing"
