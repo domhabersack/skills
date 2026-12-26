@@ -117,7 +117,12 @@ if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
       l = line[i]
       if (l ~ /^##?#?#?#?#?( |$)/) break
       if (l ~ /^[ \t]*$/) continue
-      if (l ~ /^- `[^`]+`([^`]|$)/) { match(l, /`[^`]+`/); command[++items] = substr(l, RSTART + 1, RLENGTH - 2); continue }
+      if (l ~ /^- `[^`]+`([^`]|$)/) {
+        match(l, /`[^`]+`/)
+        c = substr(l, RSTART + 1, RLENGTH - 2)
+        # A control character could hide part of the command from the owner.
+        if (c !~ /[\001-\037\177]/) { command[++items] = c; continue }
+      }
       if (items && l ~ /^  /) continue
       print "\001" l
       exit
