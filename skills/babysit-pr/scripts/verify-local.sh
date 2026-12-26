@@ -88,6 +88,11 @@ fi
 # fails, and awk reads bytes in the C locale, so the result doesn't depend on
 # the locale; a reader that fails fails the run, since no output reads as none.
 listed=""
+# awk cuts a line at its first NUL, which would hide the rest of it.
+if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
+  [[ "$(git cat-file -s "$base_ref:CLAUDE.md")" != "$(git show "$base_ref:CLAUDE.md" | LC_ALL=C tr -d '\000' | wc -c | tr -d ' ')" ]]; then
+  refuse "can't read CLAUDE.md on $base"
+fi
 if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
   ! listed="$(git show "$base_ref:CLAUDE.md" | iconv -f UTF-8 -t UTF-8 2>/dev/null | LC_ALL=C awk '
   { line[NR] = $0 }
