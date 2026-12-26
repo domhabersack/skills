@@ -59,4 +59,4 @@ Before merging:
 ## Things Claude gets wrong
 
 - After the last commit, a simplifier's refactor included, update the PR description: put that SHA above the test and lint output, and check every Changes bullet against the diff.
-- When a review reports input that a parser misreads, fix every spelling that renders or parses the same way (entities, line breaks, markup, other whitespace), not only the reported example, and add a test for each.
+- When a parser must refuse every spelling of a phrase, don't match the phrase's text: Markdown can split any word with an entity, inline markup or an invisible character. Refuse on a property no spelling avoids, or record the spellings it still misses as a risk the owner accepted.
