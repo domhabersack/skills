@@ -73,9 +73,13 @@ setup() {
 }
 
 # run: runs the script on PR 7, keeping its output in $out and exit code in $code.
+# base_sha: the commit main points to in the current case's origin, which a
+# run takes with the head SHA, as --list prints them.
+base_sha() { git -C "$dir/$name/origin" rev-parse refs/heads/main; }
+
 run() {
   code=0
-  out="$("$script" 7 2>&1)" || code=$?
+  out="$("$script" 7 "$sha" "$(base_sha)" 2>&1)" || code=$?
 }
 
 # claude <file> <command>...: writes a CLAUDE.md whose Before merging list has
@@ -282,6 +286,15 @@ run_usage() { code=0; "$script" >/dev/null 2>&1 || code=$?; }
 run_usage
 [[ $code == 2 ]] || fail "no PR should be a usage error, got $code"
 
+# A run takes the SHAs --list printed, so it never runs without them.
+name="a run without the SHAs"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/no-shas.md"
+setup "$dir/no-shas.md"
+code=0
+out="$("$script" 7 2>&1)" || code=$?
+[[ $code == 2 && ! -e "$MARK" ]] || fail "should be a usage error and run nothing, got $code: $out"
+! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
+
 # Only - items are read, and other markers fail the run instead of being
 # skipped, so no list style turns into a success that ran nothing.
 for marker in '*' '+' '1.'; do
@@ -369,7 +382,7 @@ name="a Latin-1 byte under a UTF-8 locale"
 printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n\nCaf\351\n' >"$dir/latin1.md"
 setup "$dir/latin1.md"
 code=0
-out="$(LC_ALL=en_US.UTF-8 "$script" 7 2>&1)" || code=$?
+out="$(LC_ALL=en_US.UTF-8 "$script" 7 "$sha" "$(base_sha)" 2>&1)" || code=$?
 [[ $code == 1 && ! -e "$MARK" ]] || fail "should fail and run nothing, got $code: $out"
 grep -qF "state=failure -f context=local-verification -f description=can't read CLAUDE.md on main" "$CALLS" ||
   fail "should post the read failure: $(cat "$CALLS")"
@@ -382,6 +395,7 @@ setup "$dir/list.md"
 code=0
 out="$("$script" --list 7 2>&1)" || code=$?
 [[ $code == 0 && "$out" == *'touch "$MARK"'* ]] || fail "should print the command, got $code: $out"
+[[ "$out" == *"to run: $script 7 $sha $(base_sha)" ]] || fail "should end with the run command: $out"
 [[ ! -e "$MARK" ]] || fail "should run nothing"
 ! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
 
@@ -392,6 +406,7 @@ code=0
 out="$("$script" --list 7 2>&1)" || code=$?
 [[ $code == 0 && "$out" == *"would post failure: can't read Before merging command: **Before merging:**"* ]] ||
   fail "should print the failure, got $code: $out"
+[[ "$out" == *"to run: $script 7 $sha $(base_sha)" ]] || fail "should end with the run command: $out"
 [[ ! -e "$MARK" ]] || fail "should run nothing"
 ! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
 
@@ -488,7 +503,7 @@ exec "$real_git" "\$@"
 GIT
 chmod +x "$dir/race-bin/git"
 code=0
-out="$(PATH="$dir/race-bin:$PATH" "$script" 7 2>&1)" || code=$?
+out="$(PATH="$dir/race-bin:$PATH" "$script" 7 "$sha" "$(base_sha)" 2>&1)" || code=$?
 [[ $code == 0 && -e "$MARK" ]] && grep -q "^status $sha .*state=success" "$CALLS" ||
   fail "the run should pass with its command run, got $code: $out / $(cat "$CALLS")"
 
@@ -522,3 +537,29 @@ run
 grep -qF "description=can't find the Before merging list under ## Verifying your work; add one, or Before merging: none" "$CALLS" ||
   fail "should post the can't-find failure: $(cat "$CALLS")"
 [[ ! -e "$MARK" ]] || fail "should run nothing"
+
+# The owner says yes to what --list printed, so a run after the base's list
+# or the PR's head changed must not run what --list never showed.
+name="the base list changes between --list and the run"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `true`\n' >"$dir/before.md"
+setup "$dir/before.md"
+code=0
+listed_out="$("$script" --list 7 2>&1)" || code=$?
+[[ $code == 0 && "$listed_out" == *'  true'* && "$listed_out" != *MARK* ]] || fail "--list should show only true: $listed_out"
+listed_base="$(base_sha)"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/$name/origin/CLAUDE.md"
+g -C "$dir/$name/origin" commit -q -am "chore: add a check"
+code=0
+out="$("$script" 7 "$sha" "$listed_base" 2>&1)" || code=$?
+[[ $code == 1 && ! -e "$MARK" ]] || fail "ran a command --list didn't show ($listed_out), got $code: $out"
+[[ "$out" == *"moved since --list; run --list again"* ]] || fail "should say what moved: $out"
+! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
+
+name="the PR head differs from the one --list showed"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/moved-head.md"
+setup "$dir/moved-head.md"
+code=0
+out="$("$script" 7 "$(base_sha)" "$(base_sha)" 2>&1)" || code=$?
+[[ $code == 1 && ! -e "$MARK" ]] || fail "should refuse and run nothing, got $code: $out"
+[[ "$out" == *"moved since --list; run --list again"* ]] || fail "should say what moved: $out"
+! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
