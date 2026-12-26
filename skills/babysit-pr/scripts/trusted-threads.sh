@@ -89,7 +89,8 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
   # A verdict ends in its tally, as review-change writes it; a comment that
   # only mentions one is an ordinary comment.
-  def verdict_marker: (sub("\\s+$"; "") | split("\n") | last | test("^<!-- review-change: \\{.*\\} -->\\s*$"));
+  def last_line: sub("\\s+$"; "") | split("\n") | last;
+  def verdict_marker: last_line | test("^<!-- review-change: \\{.*\\} -->$");
   def answer_marker: contains("<!-- babysit-pr");
   # The comment verify-local.sh posts is mostly command output: no markers in it count.
   def local_verification: startswith("## Local verification of");
@@ -114,7 +115,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
       | select((.body | verdict_marker) or (.body | answer_marker) or (.body | local_verification) | not)
       | select(.url | IN($answered[]) | not)] as $open_comments
   | [$c[0][] | select((.body | verdict_marker) and (.body | local_verification | not))
-      | .tally = (try (.body | sub("\\s+$"; "") | split("\n") | last | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
+      | .tally = (try (.body | last_line | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
   | {
       act: (
         [$threads[] | select(.comments.nodes[0].author.login | ok)

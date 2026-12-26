@@ -604,6 +604,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:90` (`verdict_marker`, which becomes a test of the last non-blank line) and `:110` (the `## Local verification of` exclusion, applied to `$verdicts` and `$answered` too)
     - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+
     - Commits: `test(babysit-pr): reproduce a tally mention read as a verdict`, `fix(babysit-pr): read a verdict only from its last line`
+    - As built: a later refactor gives `verdict_marker` and the tally parse one `last_line` filter, and drops the trailing `\s*` from the marker pattern, since `last_line` has already trimmed it.
 78. Measure the fence on the posted text (R19).
     - Test first: `tests/babysit-pr/verify-local.test.sh` "output with backticks after a NUL", from the twentieth review's Tests to add, plus a second input: a NUL then a run of seven backticks on one line, which must get a fence of eight.
     - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`
