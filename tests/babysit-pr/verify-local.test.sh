@@ -487,3 +487,49 @@ git sparse-checkout set .claude tests/a
 run
 [[ $code == 1 ]] || fail "should run the whole PR tree and fail on tests/b, got $code: $out"
 ! grep -q "state=success" "$CALLS" || fail "should not post success: $(cat "$CALLS")"
+
+# A closing fence must be on its own line, or the rest of the comment renders
+# as one code block.
+name="output without a final line feed"
+commands "$dir/no-lf" 'printf abc' 'echo two'
+setup "$dir/no-lf"
+run
+[[ "$(grep -c '^````$' "$COMMENT")" == 2 ]] || fail "each output block should close its fence: $(cat "$COMMENT")"
+
+# Each command's header and fences take bytes outside the 60000 shared by
+# the outputs, so enough commands pushed the comment past 65536.
+name="many commands with long output"
+lines=()
+for i in $(seq 1 60); do lines+=("for i in \$(seq 1 50); do printf '%0100d\n' $i; done"); done
+commands "$dir/many" "${lines[@]}"
+setup "$dir/many"
+run
+[[ $code == 0 && -e "$COMMENT" ]] || fail "should succeed and comment: $out"
+[[ "$(wc -c <"$COMMENT" | tr -d ' ')" -le 65536 ]] ||
+  fail "the comment should fit GitHub's 65536-character limit, got $(wc -c <"$COMMENT" | tr -d ' ')"
+
+# The status went up before the comment. If the comment failed, a retry saw
+# this account's success and stopped, so the comment was never posted (R19).
+name="the comment fails, then a retry"
+setup "$dir/touch-mark"
+mv "$dir/bin/gh" "$dir/bin/gh.real"
+cat >"$dir/bin/gh" <<GH
+#!/usr/bin/env bash
+# Fails the first pr comment, as a dropped connection would; posted statuses
+# show up in the statuses list, as on GitHub.
+if [[ "\$1 \$2" == "pr comment" && ! -e "$dir/comment-failed" ]]; then
+  touch "$dir/comment-failed"; echo "HTTP 502" >&2; exit 1
+fi
+"$dir/bin/gh.real" "\$@" || exit
+if [[ "\$1" == api && "\$2" == repos/octocat/hello/statuses/* && "\$*" == *state=success* ]]; then
+  echo '[{"context": "local-verification", "state": "success", "creator": {"login": "agent-bot"}}]' >"$STATUSES"
+fi
+GH
+chmod +x "$dir/bin/gh"
+run
+first_calls="$(cat "$CALLS")"
+run
+mv "$dir/bin/gh.real" "$dir/bin/gh"
+[[ "$first_calls" != *"status "* ]] || fail "a run whose comment failed should post no status: $first_calls"
+[[ -e "$COMMENT" ]] || fail "a retry should post the comment the first run couldn't, got $code: $out"
+grep -q "^status $sha .*state=success" "$CALLS" || fail "the retry should post success: $(cat "$CALLS")"
