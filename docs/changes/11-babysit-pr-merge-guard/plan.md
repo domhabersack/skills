@@ -530,6 +530,30 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: no behavior change.
     - Files: `README.md` (comment lines), `CLAUDE.md` (the code reviewer's fourth line, owner's choice), the PR description (Changes bullets checked against the diff, the `already verified` wording, the Verification fences, head SHA output), then the evals.
     - Commits: `docs: describe comment lines in before-merging`, `docs: rerun live checks a change alters`
+    - As built: after step 64, the code simplifier's `acf9a35` (`refactor: simplify the change request filtering in trusted-threads.sh`) applies the write-user filter once, where `$requests` is collected, instead of in the bare-review list and `changes_requested` separately. Behavior is unchanged, and `trusted-threads.test.sh` passes untouched.
+
+65. Refuse a list too long to report (R19).
+    - Test first: `tests/babysit-pr/verify-local.test.sh` "690 commands" (690 lines of `true`) and "one very long command" (a 60,000-character `true #…` line): each posts `failure` "too many before-merge commands to report in one comment; shorten .claude/before-merging", runs nothing, and `--list` prints that failure. Against the current script the first posts a comment over 65,536 characters.
+    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:145` (the placeholder refusal, which posts `failure` before running anything and shows in `--list`)
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and BWK awk
+    - Commits: `test(babysit-pr): reproduce a comment too long for GitHub`, `fix(babysit-pr): refuse commands too long to report`
+66. Refuse include keys and `SSH_ASKPASS` (R10).
+    - Test first: `tests/babysit-pr/check-protection.test.sh` "a push setting included only on agent branches" and "SSH_ASKPASS set", from the eighteenth review's Tests to add, plus "an include.path in the global config" (refused, naming `include.path`).
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`, `README.md` (step 5 lists `include.path`, `includeIf` and `SSH_ASKPASS`)
+    - Example to copy: `skills/babysit-pr/scripts/check-protection.sh:178-180` (the refused variables) and its `core.sshcommand` key check
+    - Conventions: test first, test committed on its own
+    - Commits: `test(babysit-pr): reproduce an include and SSH_ASKPASS passing the check`, `fix(babysit-pr): refuse include keys and SSH_ASKPASS`
+67. Run step 4 live (R6, AC7).
+    - Test first: none: a live run.
+    - On a new scratch PR (a branch with a one-line README change, green, no threads, no `local-verification`, base `main` with `.claude/before-merging` holding `true`), from a clone on its branch, a `/skills:babysit-pr` session with this worktree's plugin. Run 1 answers no: the skill shows `--list`'s output word for word and ends "waiting on local verification", and the head has no `local-verification`. Run 2 answers yes: it runs the printed command, which posts `success` and a comment, and calls the PR ready. The session text, `gh pr checks <n>` and the comment's URL go into the PR description unedited.
+    - Commit: none
+68. Docs and the PR description.
+    - Test first: none: no behavior change.
+    - Files: `CLAUDE.md` (the "As built" line reworded to include a simplifier's refactor, at the owner's choice), the PR description: the Changes bullets checked against the diff (five `CLAUDE.md` lines), `gh pr checks 6` pasted for AC8, AC5 and AC6 saying which part of their earlier runs still holds, AC7 with step 67's run, and the head's output.
+    - Commit: `docs: count a simplifier's refactor as built work`
+
+After step 68, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 64, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
@@ -570,7 +594,7 @@ After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- n
 - `verify-local.sh` unit tests for every listed case → `tests/babysit-pr/verify-local.test.sh`; `PASS tests/babysit-pr/verify-local.test.sh`
 - `pr-labels.sh` moves → `tests/babysit-pr/pr-labels.test.sh`; `PASS tests/babysit-pr/pr-labels.test.sh`
 - A scratch PR with a write-access comment, a non-write comment, and a failing lint ends green, with the write thread replied to and resolved, the other listed and untouched, and the PR not merged → manual run of `/babysit-pr #<n>`. Then `gh pr view <n> --json state,statusCheckRollup,reviewThreads` shows `OPEN`, every check `SUCCESS`, and the write thread `isResolved: true`. The trust filter is also covered by `tests/babysit-pr/trusted-threads.test.sh`.
-- Asks before local verification, and on "no" posts nothing → the same manual run, answering no. `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '.[].context'` has no `local-verification`.
+- Asks before local verification, and on "no" posts nothing → step 67's live run at the head, answering no. `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '.[].context'` has no `local-verification`.
 - A thread the agent disagrees with gets its reasons and stays open, and a `local-verification` `success` from another account isn't ready → step 24's live run; the PR's `reviewThreads` from `gh api graphql` and the agent's report in the PR
 - `verify-local.sh` by hand posts `success` and a comment → step 63: `verify-local.sh --list <pr>`, then the printed run command, on a scratch PR whose base has a `.claude/before-merging` with `true`. The PR's checks show `local-verification` `success` on the head SHA, and the PR has the comment.
 - `babysit-pr` trigger evals and `pr-babysitter` output evals pass on Sonnet and Opus → `evals/run.sh babysit-pr pr-babysitter`, run by the owner, ends in `PASS` lines for both models
