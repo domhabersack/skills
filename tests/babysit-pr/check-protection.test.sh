@@ -491,6 +491,9 @@ for base in 'main#x' 'x&ref=main'; do
   printf '* @agent-bot\n' >"$FIX/contents/.github/CODEOWNERS"
   run "$base"
   [[ $code == 0 ]] || fail "should read $base's rules and CODEOWNERS, got $code: $out"
+  echo '{"errors": [{"line": 1, "message": "Unknown owner on line 1"}]}' >"$FIX/codeowners-errors-$encoded.json"
+  run "$base"
+  [[ $code == 1 && "$out" == *"Unknown owner on line 1"* ]] || fail "should read $base's CODEOWNERS errors, got $code: $out"
 done
 
 for errors in '["x"]' '[{}]' '[{"message": 5}, {"message": "a real error"}]'; do
