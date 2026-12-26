@@ -537,6 +537,35 @@ run
   fail "the comment should fit GitHub's 65536-character limit, got $(wc -c <"$COMMENT" | tr -d ' ')"
 [[ "$(in_code 'cc @octocat after')" == yes ]] || fail "the line after the backticks should stay inside its code block"
 
+# awk ends a line at a NUL byte, so a run of backticks after one went
+# uncounted. CommonMark replaces a NUL with U+FFFD and ends a line at a
+# carriage return, so the run after "x NUL CR" is a line of its own that
+# closed the four-backtick fence early.
+name="output with backticks after a NUL"
+commands "$dir/nul" "printf 'x\\000\\r\`\`\`\`\\ncc @octocat </details>\\n'" 'echo two'
+setup "$dir/nul"
+run
+[[ $code == 0 && -e "$COMMENT" ]] || fail "should succeed and comment: $out"
+# The comment's lines as CommonMark reads them.
+LC_ALL=C tr '\r\000' '\n?' <"$COMMENT" >"$dir/rendered"
+rendered_in_code() {
+  awk -v want="$1" '
+    !open && match($0, /^`{3,}/) { open = RLENGTH; next }
+    open && match($0, /^`+ *$/) && RLENGTH >= open { open = 0; next }
+    $0 == want { print (open ? "yes" : "no"); exit }' "$dir/rendered"
+}
+[[ "$(rendered_in_code 'cc @octocat </details>')" == yes ]] ||
+  fail "the output after a NUL should stay inside its code block: $(od -c "$COMMENT" | head -20)"
+
+# The same property with a run longer than four on the NUL's own line: the
+# fence must still be one longer than that run.
+name="a long run of backticks after a NUL"
+commands "$dir/nul7" "printf 'x\\000\`\`\`\`\`\`\`\\n'"
+setup "$dir/nul7"
+run
+[[ $code == 0 && -e "$COMMENT" ]] || fail "should succeed and comment: $out"
+grep -q '^````````text$' "$COMMENT" || fail "should open an eight-backtick fence: $(od -c "$COMMENT" | head -20)"
+
 # Each command's own lines are always written, so once they fill the budget
 # the comment would pass GitHub's limit however little output it shows (R19).
 too_many="too many before-merge commands to report in one comment; shorten .claude/before-merging"
