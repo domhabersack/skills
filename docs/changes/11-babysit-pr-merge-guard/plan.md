@@ -525,6 +525,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: a live run.
     - Open a PR on the scratch repository adding `.claude/before-merging` with `true`; the owner approves and merges it. Then `verify-local.sh --list 2` and the printed command from a clone, on scratch PR #2, and `gh pr checks 2` and the comment's URL pasted unedited.
     - Commit: none
+    - As built: run on scratch PR #6 (head 0f96ac7, base 74f1a6d) instead. PR #2's head already had a `local-verification` success, so `--list 2` printed `already verified` and no run command, which shows the skip path but not a run.
 64. Docs and the PR description.
     - Test first: none: no behavior change.
     - Files: `README.md` (comment lines), `CLAUDE.md` (the code reviewer's fourth line, owner's choice), the PR description (Changes bullets checked against the diff, the `already verified` wording, the Verification fences, head SHA output), then the evals.
