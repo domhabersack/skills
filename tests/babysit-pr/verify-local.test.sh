@@ -508,6 +508,24 @@ run
 [[ "$(wc -c <"$COMMENT" | tr -d ' ')" -le 65536 ]] ||
   fail "the comment should fit GitHub's 65536-character limit, got $(wc -c <"$COMMENT" | tr -d ' ')"
 
+# Output is shown in a fenced block, so a line of four backticks in it closed
+# the block early: the rest rendered as Markdown, mentions included, outside
+# the collapsed block (R19).
+name="output with a fence of its own"
+commands "$dir/fenced" "printf '%s\n' '\`\`\`\`' 'cc @octocat </details>'" 'echo two'
+setup "$dir/fenced"
+run
+[[ $code == 0 && -e "$COMMENT" ]] || fail "should succeed and comment: $out"
+# in_code <line>: whether CommonMark reads the line inside a fenced code block.
+in_code() {
+  awk -v want="$1" '
+    !open && match($0, /^`{3,}/) { open = RLENGTH; next }
+    open && match($0, /^`+ *$/) && RLENGTH >= open { open = 0; next }
+    $0 == want { print (open ? "yes" : "no"); exit }' "$COMMENT"
+}
+[[ "$(in_code 'cc @octocat </details>')" == yes ]] ||
+  fail "the command's output should stay inside its code block: $(cat "$COMMENT")"
+
 # Each command's own lines are always written, so once they fill the budget
 # the comment would pass GitHub's limit however little output it shows (R19).
 too_many="too many before-merge commands to report in one comment; shorten .claude/before-merging"
