@@ -74,12 +74,18 @@ done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_re
   /^## Verifying your work[[:space:]]*$/ { sections++; start = NR }
   /^[[:space:]]*Before merging:/ { lists++; at = NR }
   END {
-    # With no Before merging: line, a label in another form anywhere in the
-    # file still names a list, so it fails instead of reading as no checks.
-    if (!lists) {
-      for (i = 1; i <= NR; i++) if (tolower(line[i]) ~ /before merging/) { print "\001" line[i]; exit }
-      exit
+    # Any other line that says "before merging" may name a list, with any
+    # whitespace between the words, since Markdown renders a doubled or
+    # non-breaking (\302\240) space like the label. It fails rather than read
+    # as no checks or hide behind the plain list.
+    for (i = 1; i <= NR; i++) {
+      if (line[i] ~ /^[[:space:]]*Before merging:/) continue
+      text = line[i]
+      gsub("\302\240", " ", text)
+      gsub(/[ \t]+/, " ", text)
+      if (tolower(text) ~ /before merging/) { print "\001" line[i]; exit }
     }
+    if (!lists) exit
     if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
     for (i = start + 1; i < at; i++) if (line[i] ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
     if (line[at] !~ /^Before merging:[[:space:]]*$/) { print "\001" line[at]; exit }
