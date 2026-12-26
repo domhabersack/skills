@@ -123,7 +123,7 @@ JSON
     clone config --add "credential.https://$host.helper" ''
     clone config --add "credential.https://$host.helper" "!$dir/bin/gh auth git-credential"
   done
-  unset GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+  unset GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS SSH_ASKPASS GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
   export HOME="$dir/home"
   rm -rf "$HOME"
   mkdir -p "$HOME"
@@ -736,3 +736,25 @@ github_helper "!$dir/agent tools/gh auth git-credential"
 run
 export PATH="$saved_path"
 [[ $code == 1 && "$out" == *"another helper after gh's reset"* ]] || fail "should refuse, got $code: $out"
+
+# The check runs before the agent checks out its branch, so a setting git
+# includes only on agent branches never shows up in git config --list.
+name="a push setting included only on agent branches"
+protected
+printf '[url "git@github-owner:"]\n\tpushInsteadOf = https://github.com/\n[credential]\n\thelper = store\n' >"$dir/agent-branches.gitconfig"
+clone config 'includeIf.onbranch:agent/**.path' "$dir/agent-branches.gitconfig"
+expect_missing "includeif.onbranch:agent/**.path"
+
+name="an include.path in the global config"
+protected
+: >"$dir/empty.gitconfig"
+printf '[include]\n\tpath = %s\n' "$dir/empty.gitconfig" >"$dir/global.gitconfig"
+GIT_CONFIG_GLOBAL="$dir/global.gitconfig" expect_missing "include.path"
+
+# git asks SSH_ASKPASS for a username and password when gh's helper gives
+# none, as it would GIT_ASKPASS.
+name="SSH_ASKPASS set"
+protected
+export SSH_ASKPASS=/usr/local/bin/owner-askpass
+expect_missing "SSH_ASKPASS"
+unset SSH_ASKPASS
