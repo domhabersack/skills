@@ -165,7 +165,8 @@ cleanup() {
   delete_refs
 }
 trap cleanup EXIT
-git worktree add -q --detach "$work/tree" "$sha"
+# A sparse clone would pass its patterns on, so the commands get the whole tree.
+git -c core.sparseCheckout=false worktree add -q --detach "$work/tree" "$sha"
 
 comment="$work/comment.md"
 # GitHub rejects comments over 65536 characters, so each command's output gets
