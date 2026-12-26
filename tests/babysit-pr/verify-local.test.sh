@@ -406,3 +406,25 @@ for link in AGENTS.md './AGENTS.md|src' docs/ ../x; do
   grep -qF "description=CLAUDE.md on main is a symlink; replace it with the file it points to" "$CALLS" ||
     fail "should post the symlink failure: $(cat "$CALLS")"
 done
+
+# Two runs on the same PR shared refs/verify-local/<pr>*, and each deleted
+# them on exit. A --list that finishes while a run is between its fetch and
+# its read must not turn the run's read into "no CLAUDE.md".
+name="a --list of the same PR finishing during a run"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n' >"$dir/race.md"
+setup "$dir/race.md"
+real_git="$(command -v git)"
+mkdir -p "$dir/race-bin"
+cat >"$dir/race-bin/git" <<GIT
+#!/usr/bin/env bash
+# Lets a whole --list of PR 7 run just before the first ls-tree of the run.
+if [[ "\$1" == ls-tree && -z "\${IN_LIST:-}" ]]; then
+  IN_LIST=1 "$script" --list 7 >/dev/null 2>&1 || true
+fi
+exec "$real_git" "\$@"
+GIT
+chmod +x "$dir/race-bin/git"
+code=0
+out="$(PATH="$dir/race-bin:$PATH" "$script" 7 2>&1)" || code=$?
+[[ -e "$MARK" ]] || ! grep -q 'state=success' "$CALLS" ||
+  fail "posted success without running the Before merging command, got $code: $out / $(cat "$CALLS")"
