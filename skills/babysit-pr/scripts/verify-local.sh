@@ -65,26 +65,21 @@ fi
 # start with a single-backtick code span (the command), and lines indented
 # by two or more spaces (skipped). Anything else comes out as
 # one line marked \001 (a line it can't read) or \002 (no such list), so the
-# run fails instead of misreading the file.
-commands=()
-while IFS= read -r command; do
-  commands+=("$command")
-done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_ref:CLAUDE.md" | awk '
+# run fails instead of misreading the file. A file that isn't valid UTF-8
+# fails, and awk reads bytes in the C locale, so the result doesn't depend on
+# the locale; a reader that fails fails the run, since no output reads as none.
+listed=""
+if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
+  ! listed="$(git show "$base_ref:CLAUDE.md" | iconv -f UTF-8 -t UTF-8 2>/dev/null | LC_ALL=C awk '
   { line[NR] = $0 }
   /^## Verifying your work[[:space:]]*$/ { sections++; start = NR }
   /^[[:space:]]*Before merging:/ { lists++; at = NR }
   END {
-    # Any other line that says "before merging" may name a list, with any
-    # whitespace between the words, since Markdown renders a doubled or
-    # non-breaking (\302\240) space like the label. It fails rather than read
-    # as no checks or hide behind the plain list.
-    for (i = 1; i <= NR; i++) {
-      if (line[i] ~ /^[[:space:]]*Before merging:/) continue
-      text = line[i]
-      gsub("\302\240", " ", text)
-      gsub(/[ \t]+/, " ", text)
-      if (tolower(text) ~ /before merging/) { print "\001" line[i]; exit }
-    }
+    # Any other line that says "merging" may name a list: a wrapped label,
+    # an entity, another space or markup between the words all keep the word
+    # whole. It fails rather than read as no checks or hide behind the list.
+    for (i = 1; i <= NR; i++)
+      if (line[i] !~ /^[[:space:]]*Before merging:/ && tolower(line[i]) ~ /merging/) { print "\001" line[i]; exit }
     if (!lists) exit
     if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
     for (i = start + 1; i < at; i++) if (line[i] ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
@@ -102,7 +97,16 @@ done < <(git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null && git show "$base_re
     if (!items) { print "\002"; exit }
     for (i = 1; i <= items; i++) print command[i]
   }
-')
+')"; then
+  post_status failure "can't read CLAUDE.md on $base"
+  exit 1
+fi
+commands=()
+if [[ -n "$listed" ]]; then
+  while IFS= read -r command; do
+    commands+=("$command")
+  done <<<"$listed"
+fi
 
 if [[ ${#commands[@]} == 0 ]]; then
   post_status success "no before-merge checks"
