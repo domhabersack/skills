@@ -403,6 +403,10 @@ refused "a label with a letter as an entity" "$cant_find" 'Before merg&#105;ng:'
 refused "a label with a soft hyphen" "$cant_find" $'Before merg\xc2\xading:' '' '- `touch "$MARK"`'
 refused "a label with markup inside the word" "$cant_find" 'Before merg*ing*:' '' '- `touch "$MARK"`'
 
+# --list output is shown to the owner, and a carriage return could hide the
+# start of a command behind its end in a terminal.
+refused "a command with a carriage return" "$cant_read - \`touch \"\$MARK\"" 'Before merging:' '' $'- `touch "$MARK"\rnpm test`'
+
 # symlinked <case> <target> [subdirectory]: like setup, but the base branch's
 # CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
 # lists touch "$MARK"; runs the script from the subdirectory, if given.
