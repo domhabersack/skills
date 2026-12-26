@@ -406,3 +406,37 @@ out="$("$script" 7 "$(base_sha)" "$(base_sha)" 2>&1)" || code=$?
 [[ $code == 1 && ! -e "$MARK" ]] || fail "should refuse and run nothing, got $code: $out"
 [[ "$out" == *"moved since --list; run --list again"* ]] || fail "should say what moved: $out"
 ! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
+
+# The owner runs the printed command as it is, so it must run from a script
+# path with a space.
+name="the run command from a path with a space"
+setup "$dir/touch-mark"
+mkdir -p "$dir/my scripts"
+cp "$repo_root/skills/babysit-pr/scripts/"*.sh "$dir/my scripts/"
+code=0
+listed_out="$("$dir/my scripts/verify-local.sh" --list 7 2>&1)" || code=$?
+run_command="$(sed -n 's/^to run: //p' <<<"$listed_out")"
+[[ $code == 0 && -n "$run_command" ]] || fail "--list should print the run command, got $code: $listed_out"
+code=0
+out="$(bash -c "$run_command" 2>&1)" || code=$?
+[[ $code == 0 && -e "$MARK" ]] || fail "the printed command should run, got $code: $run_command / $out"
+
+name="a PR that is not a number"
+setup "$dir/touch-mark"
+for args in "x $sha $(base_sha)" "--list x" "7x $sha $(base_sha)"; do
+  code=0
+  # shellcheck disable=SC2086
+  out="$("$script" $args 2>&1)" || code=$?
+  [[ $code == 2 && ! -e "$MARK" ]] || fail "$args should be a usage error and run nothing, got $code: $out"
+done
+! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
+
+# The base name is the PR author's to choose, so a message quoting it shows
+# its bytes outside printable ASCII in octal, as a quoted line does.
+name="a base name with a non-ASCII byte"
+setup "$dir/touch-mark"
+git -C "$dir/cases/$name/origin" branch $'caf\xc3\xa9' main
+sed -i.bak $'s/"baseRefName": "main"/"baseRefName": "caf\xc3\xa9"/' "$PRVIEW"
+code=0
+out="$("$script" 7 "$sha" "$sha" 2>&1)" || code=$?
+[[ $code == 1 && "$out" == *'or caf\303\251 moved since --list'* ]] || fail "should quote the base in octal, got $code: $out"
