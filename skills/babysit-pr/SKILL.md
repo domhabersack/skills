@@ -44,10 +44,10 @@ Then read its report:
 
 Only once every check passes and every `act` item is fixed. If any wait on the owner, step 3 already went to step 5: the owner answers first, and verification comes on the next run.
 
-Run `scripts/verify-local.sh --list <pr>`. It reads the `Before merging:` list from the base branch's `CLAUDE.md` exactly as a run would, and prints the commands a run would execute, or the status it would post and why. It posts and runs nothing. Show the owner what it printed, word for word, and ask whether to run them now with `scripts/verify-local.sh <pr>`. A person decides when these run, because they can take hours or use up the plan's usage. Never start them unasked. Ask even when it would post `success` or `failure` without running anything.
+Run `scripts/verify-local.sh --list <pr>`. It reads the `Before merging:` list from the base branch's `CLAUDE.md` exactly as a run would, and prints the commands a run would execute, or the status it would post and why, then the command that runs exactly that (`to run: … <pr> <head sha> <base sha>`). It posts and runs nothing. If it printed `already verified`, skip the question and go to the ready check below. Otherwise show the owner what it printed, word for word, and ask whether to run that command now. A person decides when these run, because they can take hours or use up the plan's usage. Never start them unasked. Ask even when it would post `success` or `failure` without running anything.
 
-- **Yes:** run `scripts/verify-local.sh <pr>`, and report what it printed. It posts `local-verification` on the head SHA, plus a PR comment with the output.
-- **No:** end with “Waiting on local verification. Run `<path to scripts>/verify-local.sh <pr>` when you're ready.”
+- **Yes:** run the printed command as it is, and report what it printed. It posts `local-verification` on the head SHA, plus a PR comment with the output. If it says the PR or the base moved since `--list`, run `--list` again and ask again.
+- **No:** end with “Waiting on local verification. Run `<the printed command>` when you're ready.”
 
 The PR is **ready** only when the head SHA's latest `local-verification` status is `success` and was posted by this session's `gh` account, since anyone with push access can post one. Check it with `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '[.[] | select(.context == "local-verification")][0] | "\(.state) \(.creator.login)"'`, and compare with `gh api user --jq .login`. A `success` from another account counts as unverified: ask about running `verify-local.sh` as above, which runs the commands again. Once it's ready, run `scripts/pr-labels.sh <owner/repo> <issue> needs-review`.
 
