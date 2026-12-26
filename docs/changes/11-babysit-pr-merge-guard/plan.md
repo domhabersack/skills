@@ -371,7 +371,7 @@ After step 16, `tests/run.sh` and both lint commands run at the head, and the PR
 
 37. Add `--list` to `verify-local.sh` (R12).
     - Test first: "--list prints the commands" (this repo's layout with `touch "$MARK"`: prints the command, `$CALLS` has no status, `$MARK` doesn't exist) and "--list prints the failure it would post" (a refused layout: prints `would post failure: can't read …`, no status).
-    - Fix: accept `--list <pr>`. `post_status` prints `would post <state>: <description>` and calls no API in list mode, and after the placeholder check the script prints the commands and exits 0 before making the worktree. The already-verified check is skipped in list mode.
+    - Fix: accept `--list <pr>`. `post_status` prints `would post <state>: <description>` and calls no API in list mode, and after the placeholder check the script prints the commands and exits 0 before making the worktree. The already-verified check is skipped in list mode (superseded by step 43, which runs it in both modes).
     - Files: `tests/babysit-pr/verify-local.test.sh`, `skills/babysit-pr/scripts/verify-local.sh`
     - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:36-40` (`post_status`).
     - Commits: `test(babysit-pr): describe verify-local.sh --list`, then `feat(babysit-pr): add a --list mode to verify-local.sh`

@@ -31,14 +31,12 @@ sha="$(jq -r .headRefOid <<<"$view")"
 base="$(jq -r .baseRefName <<<"$view")"
 
 # Anyone with push access can post this status, so only this account's counts.
-if [[ $list == no ]]; then
-  login="$(gh api user | jq -r .login)"
-  latest="$(gh api "repos/$repo/commits/$sha/statuses" |
-    jq -r '[.[] | select(.context == "local-verification")][0] | "\(.state) \(.creator.login)"')"
-  if [[ "$latest" == "success $login" ]]; then
-    echo "already verified: $sha has local-verification success by @$login"
-    exit 0
-  fi
+login="$(gh api user | jq -r .login)"
+latest="$(gh api "repos/$repo/commits/$sha/statuses" |
+  jq -r '[.[] | select(.context == "local-verification")][0] | "\(.state) \(.creator.login)"')"
+if [[ "$latest" == "success $login" ]]; then
+  echo "already verified: $sha has local-verification success by @$login"
+  exit 0
 fi
 
 # post_status <state> <description>: GitHub cuts descriptions at 140 characters.
