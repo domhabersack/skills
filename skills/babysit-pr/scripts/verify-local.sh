@@ -113,9 +113,11 @@ fi
 # Only printable ASCII and line feeds, so a terminal can't show the owner a
 # command other than the one that runs. od reads the bytes, since awk and
 # bash both cut a line at a NUL; the first other line comes out in octal.
+# awk reads to the end, since stopping early would give od SIGPIPE.
 bad="$(git show "$base_ref:$file" | od -An -v -tu1 | awk '
+  done { next }
   { for (i = 1; i <= NF; i++) {
-      if ($i == 10) { if (bad) { done = 1; print out; exit } out = ""; continue }
+      if ($i == 10) { if (bad) { done = 1; print out; next } out = ""; continue }
       if ($i < 32 || $i > 126) { bad = 1; out = out sprintf("\\%03o", $i) }
       else out = out sprintf("%c", $i)
     } }
