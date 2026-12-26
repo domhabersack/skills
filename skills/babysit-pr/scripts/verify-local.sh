@@ -82,9 +82,13 @@ fi
 
 # A symlinked CLAUDE.md fails: git show prints the link's text, and the
 # file /babysit-pr shows the owner must be the file read here.
-if [[ "$(git ls-tree --full-tree "$base_ref" -- CLAUDE.md)" == 120000* ]]; then
+mode="$(git ls-tree --full-tree "$base_ref" -- CLAUDE.md | cut -c1-6)"
+if [[ "$mode" == 120000 ]]; then
   refuse "CLAUDE.md on $base is a symlink; replace it with the file it points to"
 fi
+# A directory, or anything else that isn't a file, is no CLAUDE.md.
+is_file=false
+if [[ "$mode" == 100644 || "$mode" == 100755 ]]; then is_file=true; fi
 
 # The commands of the one layout R14 accepts: the file's only
 # `## Verifying your work` heading, its only line reading exactly
@@ -98,11 +102,11 @@ fi
 # the locale; a reader that fails fails the run, since no output reads as none.
 listed=""
 # awk cuts a line at its first NUL, which would hide the rest of it.
-if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
+if $is_file &&
   [[ "$(git cat-file -s "$base_ref:CLAUDE.md")" != "$(git show "$base_ref:CLAUDE.md" | LC_ALL=C tr -d '\000' | wc -c | tr -d ' ')" ]]; then
   refuse "can't read CLAUDE.md on $base"
 fi
-if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
+if $is_file &&
   ! listed="$(git show "$base_ref:CLAUDE.md" | iconv -f UTF-8 -t UTF-8 2>/dev/null | LC_ALL=C awk '
   { line[NR] = $0 }
   /^## Verifying your work[[:space:]]*$/ { sections++; start = NR }
