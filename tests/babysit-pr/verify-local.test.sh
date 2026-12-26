@@ -110,12 +110,31 @@ grep -q "^status $sha .*state=failure.*description=failed: exit 3" "$CALLS" || f
 grep -q 'exit 3' "$COMMENT" || fail "the comment should show the failing command"
 [[ ! -e "$MARK" ]] || fail "commands after a failure should not run"
 
-name="no commands"
+# No list the script can read fails, so a label it can't read can't pass as
+# none; success without running anything takes an explicit "none".
+name="no Before merging line"
 printf '# Repo\n\n## Verifying your work\n\nRun the tests.\n' >"$dir/none.md"
 setup "$dir/none.md"
 run
+[[ $code == 1 ]] || fail "should fail: $out"
+grep -qF "state=failure -f context=local-verification -f description=can't find the Before merging list under ## Verifying your work; add one, or Before merging: none" "$CALLS" ||
+  fail "should post the can't-find failure: $(cat "$CALLS")"
+
+name="Before merging: none"
+printf '# Repo\n\n## Verifying your work\n\nRun the tests.\n\nBefore merging: none\n' >"$dir/says-none.md"
+setup "$dir/says-none.md"
+run
 [[ $code == 0 ]] || fail "should succeed: $out"
 grep -q "^status $sha .*state=success.*description=no before-merge checks" "$CALLS" || fail "should post success: $(cat "$CALLS")"
+
+name="no CLAUDE.md"
+setup "$dir/says-none.md"
+g -C "$dir/$name/origin" rm -q CLAUDE.md
+g -C "$dir/$name/origin" commit -q -m "chore: drop CLAUDE.md"
+run
+[[ $code == 1 ]] || fail "should fail: $out"
+grep -qF "description=can't find the Before merging list under ## Verifying your work; add one, or Before merging: none" "$CALLS" ||
+  fail "should post the can't-find failure: $(cat "$CALLS")"
 
 name="already success"
 claude "$dir/mark.md" 'touch "$MARK"'
@@ -375,6 +394,14 @@ out="$("$script" --list 7 2>&1)" || code=$?
   fail "should print the failure, got $code: $out"
 [[ ! -e "$MARK" ]] || fail "should run nothing"
 ! grep -q '^status ' "$CALLS" || fail "should post no status: $(cat "$CALLS")"
+
+# "none" means no checks, so anything listed under it fails. A label whose
+# word is split by an entity, an invisible character or markup isn't read as
+# one, so it fails as no list rather than as no checks.
+refused "Before merging: none with an item" "$cant_read - \`touch \"\$MARK\"\`" 'Before merging: none' '' '- `touch "$MARK"`'
+refused "a label with a letter as an entity" "$cant_find" 'Before merg&#105;ng:' '' '- `touch "$MARK"`'
+refused "a label with a soft hyphen" "$cant_find" $'Before merg\xc2\xading:' '' '- `touch "$MARK"`'
+refused "a label with markup inside the word" "$cant_find" 'Before merg*ing*:' '' '- `touch "$MARK"`'
 
 # symlinked <case> <target> [subdirectory]: like setup, but the base branch's
 # CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
