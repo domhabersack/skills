@@ -260,3 +260,26 @@ act '[.not_acted_on[] | select(.url == "https://x/old-cv")] | length == 1' \
   "a read user's comment from before the last push should still be listed (R2)"
 act '[.act[], .not_acted_on[] | select(.url == "https://x/old-done")] | length == 0' \
   "a read user's comment a write user answered should be left out"
+
+# gh's -F turns an integer, true, false or null into that JSON type, and
+# GitHub rejects anything but a string for a String! variable. A repository
+# or owner named 2048 is a valid name, so it must reach GraphQL as a string.
+mv "$dir/bin/gh" "$dir/bin/gh.real"
+cat >"$dir/bin/gh" <<GH
+#!/usr/bin/env bash
+if [[ "\$1 \$2" == "api graphql" ]]; then
+  prev=""
+  for arg in "\$@"; do
+    if [[ "\$prev" == -F && "\$arg" =~ ^(owner|name)=([0-9]+|true|false|null)$ ]]; then
+      echo "gh: Variable \\\$\${BASH_REMATCH[1]} of type String! was provided invalid value" >&2
+      exit 1
+    fi
+    prev="\$arg"
+  done
+fi
+exec "$dir/bin/gh.real" "\$@"
+GH
+chmod +x "$dir/bin/gh"
+run gabrielecirulli/2048 7
+mv "$dir/bin/gh.real" "$dir/bin/gh"
+[[ $code == 0 ]] || fail "a repository named 2048 should be listed, got $code: $(cat "$dir/stderr")"
