@@ -281,8 +281,10 @@ exec "$dir/bin/gh.real" "\$@"
 GH
 chmod +x "$dir/bin/gh"
 run gabrielecirulli/2048 7
-mv "$dir/bin/gh.real" "$dir/bin/gh"
 [[ $code == 0 ]] || fail "a repository named 2048 should be listed, got $code: $(cat "$dir/stderr")"
+run 2048/hello 7
+mv "$dir/bin/gh.real" "$dir/bin/gh"
+[[ $code == 0 ]] || fail "a repository owned by 2048 should be listed, got $code: $(cat "$dir/stderr")"
 
 # The tally is the verdict comment's last line. A review that quotes a marker
 # earlier in its body (a finding or a test to add about this very parser)
