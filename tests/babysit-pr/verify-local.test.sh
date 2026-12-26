@@ -335,6 +335,26 @@ refused "a second list under a bold label" "$cant_read **Before merging:**" \
 refused "a label with a doubled space" "$cant_read Before  merging:" 'Before  merging:' '' '- `touch "$MARK"`'
 refused "a label with a non-breaking space" "$cant_read Before"$'\xc2\xa0'"merging:" $'Before\xc2\xa0merging:' '' '- `touch "$MARK"`'
 
+# Any other line that says "merging" fails: wrapping, entities, other spaces
+# and markup all render like the label but keep the word whole.
+refused "a label wrapped onto two lines" "$cant_read merging:" 'Run these checks before' 'merging:' '' '- `touch "$MARK"`'
+refused "a second list under a label wrapped onto two lines" "$cant_read merging:" \
+  'Before merging:' '' '- `true`' '' '## Releasing' '' 'Run these before' 'merging:' '' '- `touch "$MARK"`'
+refused "a label with an &nbsp; entity" "$cant_read Before&nbsp;merging:" 'Before&nbsp;merging:' '' '- `touch "$MARK"`'
+refused "a label with a narrow non-breaking space" "$cant_read Before"$'\xe2\x80\xaf'"merging:" $'Before\xe2\x80\xafmerging:' '' '- `touch "$MARK"`'
+refused "a label with only Before in bold" "$cant_read **Before** merging:" '**Before** merging:' '' '- `touch "$MARK"`'
+
+# A byte the locale can't decode made awk exit early, and the empty list read
+# as no checks.
+name="a Latin-1 byte under a UTF-8 locale"
+printf '# Repo\n\n## Verifying your work\n\nBefore merging:\n\n- `touch "$MARK"`\n\nCaf\351\n' >"$dir/latin1.md"
+setup "$dir/latin1.md"
+code=0
+out="$(LC_ALL=en_US.UTF-8 "$script" 7 2>&1)" || code=$?
+[[ $code == 1 && ! -e "$MARK" ]] || fail "should fail and run nothing, got $code: $out"
+grep -qF "state=failure -f context=local-verification -f description=can't read CLAUDE.md on main" "$CALLS" ||
+  fail "should post the read failure: $(cat "$CALLS")"
+
 # symlinked <case> <target> [subdirectory]: like setup, but the base branch's
 # CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
 # lists touch "$MARK"; runs the script from the subdirectory, if given.
