@@ -538,7 +538,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:145` (the placeholder refusal, which posts `failure` before running anything and shows in `--list`)
     - Conventions: test first, test committed on its own; macOS bash 3.2 and BWK awk
     - Commits: `test(babysit-pr): reproduce a comment too long for GitHub`, `fix(babysit-pr): refuse commands too long to report`
-66. Refuse include keys and `SSH_ASKPASS` (R10).
+66. Refuse include keys and `SSH_ASKPASS` (R10). Superseded by step 69, which removes these refusals.
     - Test first: `tests/babysit-pr/check-protection.test.sh` "a push setting included only on agent branches" and "SSH_ASKPASS set", from the eighteenth review's Tests to add, plus "an include.path in the global config" (refused, naming `include.path`).
     - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`, `README.md` (step 5 lists `include.path`, `includeIf` and `SSH_ASKPASS`)
     - Example to copy: `skills/babysit-pr/scripts/check-protection.sh:178-180` (the refused variables) and its `core.sshcommand` key check
@@ -570,6 +570,35 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Commit: none
     - As built: after step 70, the code simplifier's refactor commit reads the login, auto-merge setting and role in `check-protection.sh` with jq's `strings` and `booleans` filters instead of `if type == ... end`, with the same results.
 
+72. Pass the owner and repository name to GraphQL as strings (R1, R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh` "a repository named 2048", from the nineteenth review's Tests to add: a fake `gh` that rejects `-F owner=` or `-F name=` with an integer, `true`, `false` or `null`.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:32` (the `graphql` helper; `-f` for strings, `-F` kept for `number`)
+    - Conventions: test first, test committed on its own; macOS bash 3.2
+    - Commits: `test(babysit-pr): reproduce a numeric repository name`, `fix(babysit-pr): pass the repository name to GraphQL as a string`
+73. Read a verdict by its last tally (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh` "a verdict that quotes another tally", from the nineteenth review's Tests to add.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:113` (the `capture` it changes to the last of all matches)
+    - Conventions: test first, test committed on its own
+    - Commits: `test(babysit-pr): reproduce a verdict read by a quoted tally`, `fix(babysit-pr): read a verdict by its last tally`
+74. Fence output longer than any backticks in it (R19).
+    - Test first: `tests/babysit-pr/verify-local.test.sh` "output with a fence of its own", from the nineteenth review's Tests to add.
+    - Files: `skills/babysit-pr/scripts/verify-local.sh`, `tests/babysit-pr/verify-local.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:192-197` (the fence it builds from the shown output instead)
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and BWK awk
+    - Commits: `test(babysit-pr): reproduce output closing its fence early`, `fix(babysit-pr): fence output longer than any backticks in it`
+75. Cover `includeIf` and correct the header (R10, AC1).
+    - Test first: none: the case passes already, since the script reads no git config. `tests/babysit-pr/check-protection.test.sh` "settings left to isolation" adds an `includeIf "onbranch:agent/**"` include beside the `include.path`, as AC1 names it. The header of `check-protection.sh`, which is also its usage text, stops saying `git push` must authenticate as the `gh` account.
+    - Files: `tests/babysit-pr/check-protection.test.sh`, `skills/babysit-pr/scripts/check-protection.sh` (comment only)
+    - Commit: `test(babysit-pr): cover an includeIf include left to isolation`
+76. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: "Noticed, not changed" (the `check-protection.sh` bullet rewritten, `3b3fe1b` as the eighth long subject, at the owner's choice), AC1 naming `includeIf`, AC2 saying which part of its runs still holds and pointing at the head run, Risks naming isolation, the nineteenth-review section, and the head's output.
+    - Commit: none
+
+After step 76, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 71, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 68, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
@@ -599,12 +628,11 @@ After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- n
 ## Risks
 
 - **The rulesets API differs from the docs** (medium): `current_user_can_bypass` or the rule shapes might not be what the check expects. Step 1 records the real responses, and the check refuses on any shape it doesn't expect.
-- **A repository can't use `/babysit-pr`** (high for repositories without rulesets, including this one until #28 and until pushes go out as the agent's account): the check refuses until the settings are in place. That is the intended outcome, and the message names each missing setting.
+- **A repository can't use `/babysit-pr`** (high for repositories without rulesets, including this one until #28): the check refuses until the settings are in place. That is the intended outcome, and the message names each missing setting.
 - **The agent tries to merge anyway** (low): GitHub refuses, and the agent reports the refusal. The `refuses-merge` eval case covers the instruction.
 - **verify-local runs untrusted code** (low after R13): the fork and permission checks run before any checkout. The tests cover both.
 - **Trigger collision with `/steward` or `review-change`** (medium): the near-misses in step 8 catch it. They are only proven when the owner runs the evals.
 - **The CODEOWNERS reading refuses a setup GitHub accepts** (medium): teams the agent can't see, or emails, are refused. The message names the rule, and the README explains why.
-- **`ssh -T` is slow or prompts** (low): `BatchMode=yes` stops prompts, and a greeting it can't read is a refusal.
 
 ## Proof
 
