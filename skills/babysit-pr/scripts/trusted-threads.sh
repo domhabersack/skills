@@ -101,9 +101,9 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   | [$r[0][] | select(.state != "DISMISSED" and (.body // "") != "")
       | select((.author.login | ok) and (.url | IN($answered[]) | not)
       and (.state == "APPROVED" or .submittedAt > ($approved_at[.author.login] // "")))] as $open_reviews
-  # The latest approving, requesting, or dismissed review of each reviewer.
+  # Write users whose latest approving, requesting, or dismissed review requests changes.
   | [$r[0][] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
-    | group_by(.author.login) | map(max_by(.submittedAt)) | map(select(.state == "CHANGES_REQUESTED")) as $requests
+    | group_by(.author.login) | map(max_by(.submittedAt)) | map(select(.state == "CHANGES_REQUESTED" and (.author.login | ok))) as $requests
   # A change request with no body has nothing to answer: a push closes it.
   | [$requests[] | select((.body // "") == "" and .submittedAt > $pushed)] as $new_bare_requests
   | [$c[0][] | select(.author.login | ok)
@@ -118,7 +118,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
              author: .comments.nodes[0].author.login,
              body: ([.comments.nodes[] | select(.author.login | ok) | "\(.author.login): \(.body)"] | join("\n\n")),
              url: .comments.nodes[0].url}]
-        + [$open_reviews[], ($new_bare_requests[] | select(.author.login | ok))
+        + [$open_reviews[], $new_bare_requests[]
             | {kind: "review", author: .author.login, body, url}]
         + [$open_comments[] | {kind: "comment", author: .author.login, body, url}]
         + [[$verdicts[] | select(.author.login | ok)][-1:][]
@@ -136,5 +136,5 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
             | {kind: "comment", author: .author.login, url}]
         + [$verdicts[] | select(.author.login | ok | not) | {kind: "verdict", author: .author.login, url}]
       ),
-      changes_requested: ([$requests[] | select(.author.login | ok)] | length > 0)
+      changes_requested: ($requests | length > 0)
     }'
