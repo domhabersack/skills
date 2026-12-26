@@ -533,3 +533,8 @@ mv "$dir/bin/gh.real" "$dir/bin/gh"
 [[ "$first_calls" != *"status "* ]] || fail "a run whose comment failed should post no status: $first_calls"
 [[ -e "$COMMENT" ]] || fail "a retry should post the comment the first run couldn't, got $code: $out"
 grep -q "^status $sha .*state=success" "$CALLS" || fail "the retry should post success: $(cat "$CALLS")"
+
+# The byte check reads to the end of the file, but quotes only the first bad
+# line, not every later one.
+refused "two bad lines far apart" "$cant_read touch \"\$MARK\"\\011one" 'touch "$MARK"\tone\necho a long line between the two bad ones\necho\ttwo\n'
+! grep -q 'two' "$CALLS" || fail "should quote only the first bad line: $(cat "$CALLS")"
