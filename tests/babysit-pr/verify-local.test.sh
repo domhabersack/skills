@@ -407,6 +407,25 @@ refused "a label with markup inside the word" "$cant_find" 'Before merg*ing*:' '
 # start of a command behind its end in a terminal.
 refused "a command with a carriage return" "$cant_read - \`touch \"\$MARK\"" 'Before merging:' '' $'- `touch "$MARK"\rnpm test`'
 
+# Shell strings can't hold a NUL byte, so these files are written with printf
+# escapes. awk cuts a line at its first NUL, so a NUL-led line read as blank and
+# the rest of it was never seen.
+nul_case() {
+  name="$1"
+  printf "# Repo\n\n## Verifying your work\n\n$2" >"$dir/nul.md"
+  setup "$dir/nul.md"
+  run
+  [[ $code == 1 ]] || fail "should fail, got $code: $out"
+  grep -qF "state=failure -f context=local-verification -f description=can't read CLAUDE.md on main" "$CALLS" ||
+    fail "should post the can't-read failure: $(cat "$CALLS")"
+  [[ ! -e "$MARK" ]] || fail "should run nothing"
+}
+nul_case "a NUL before an item under none" 'Before merging: none\n\000- `touch "$MARK"`\n'
+nul_case "a NUL after none" 'Before merging: none\000 npm test\n'
+nul_case "a NUL before a second item" 'Before merging:\n\n- `true`\n\000- `touch "$MARK"`\n'
+nul_case "a NUL after the label" 'Before merging:\000 text\n\n- `touch "$MARK"`\n'
+nul_case "a NUL before a heading" 'Before merging:\n\n- `touch "$MARK"`\n\000## Other\n\n- `true`\n'
+
 # symlinked <case> <target> [subdirectory]: like setup, but the base branch's
 # CLAUDE.md is a symlink to <target>, with an AGENTS.md (also in docs/) that
 # lists touch "$MARK"; runs the script from the subdirectory, if given.
