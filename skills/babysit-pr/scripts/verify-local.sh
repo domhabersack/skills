@@ -84,9 +84,9 @@ fi
 # `Before merging:` at column 0 inside that section, with at least one
 # item, then up to the next heading only blank lines, `- ` items that
 # start with a single-backtick code span (the command), and lines indented
-# by two or more spaces (skipped). Anything else comes out as
-# one line marked \001 (a line it can't read) or \002 (no such list), so the
-# run fails instead of misreading the file. A file that isn't valid UTF-8
+# by two or more spaces (skipped). `Before merging: none` comes out as \003.
+# Anything else comes out as one line marked \001 (a line it can't read) or
+# \002 (no such list), so the run fails instead of misreading the file. A file that isn't valid UTF-8
 # fails, and awk reads bytes in the C locale, so the result doesn't depend on
 # the locale; a reader that fails fails the run, since no output reads as none.
 listed=""
@@ -101,9 +101,16 @@ if git cat-file -e "$base_ref:CLAUDE.md" 2>/dev/null &&
     # whole. It fails rather than read as no checks or hide behind the list.
     for (i = 1; i <= NR; i++)
       if (line[i] !~ /^[[:space:]]*Before merging:/ && tolower(line[i]) ~ /merging/) { print "\001" line[i]; exit }
-    if (!lists) exit
+    if (!lists) { print "\002"; exit }
     if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
     for (i = start + 1; i < at; i++) if (line[i] ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
+    # "none" says there are no checks, so nothing may be listed under it.
+    if (line[at] ~ /^Before merging: none[[:space:]]*$/) {
+      for (i = at + 1; i <= NR && line[i] !~ /^##?#?#?#?#?( |$)/; i++)
+        if (line[i] !~ /^[ \t]*$/) { print "\001" line[i]; exit }
+      print "\003"
+      exit
+    }
     if (line[at] !~ /^Before merging:[[:space:]]*$/) { print "\001" line[at]; exit }
     items = 0
     for (i = at + 1; i <= NR; i++) {
@@ -128,14 +135,16 @@ if [[ -n "$listed" ]]; then
   done <<<"$listed"
 fi
 
-if [[ ${#commands[@]} == 0 ]]; then
+# No output means no CLAUDE.md. Like a label it can't read, that fails:
+# success without running anything takes an explicit "Before merging: none".
+if [[ ${#commands[@]} == 0 || "${commands[0]}" == $'\002' ]]; then
+  refuse "can't find the Before merging list under ## Verifying your work; add one, or Before merging: none"
+elif [[ "${commands[0]}" == $'\003' ]]; then
   post_status success "no before-merge checks"
   exit 0
 fi
 for command in "${commands[@]}"; do
-  if [[ "$command" == $'\002' ]]; then
-    refuse "can't find the Before merging list under ## Verifying your work"
-  elif [[ "$command" == $'\001'* ]]; then
+  if [[ "$command" == $'\001'* ]]; then
     refuse "can't read Before merging command: ${command#$'\001'}"
   elif [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then
     refuse "placeholder in Before merging command: $command"
