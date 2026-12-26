@@ -188,13 +188,23 @@ for command in "${commands[@]}"; do
   fi
   code=0
   (cd "$work/tree" && bash -c "$command") >"$work/output" 2>&1 || code=$?
+  # A fence closes on a run of backticks at least as long as itself, so it is
+  # one longer than any run in the output, and at least four. Both fences come
+  # out of the command's share too: if they don't fit beside the output, a
+  # third of the share does, since no run in it can be longer than that.
+  for cut in "$share" "$((share / 3))"; do
+    tail -n 50 "$work/output" | tail -c "$cut" | { iconv -c -f UTF-8 -t UTF-8 || true; } >"$work/shown"
+    longest="$(awk '{ while (match($0, /`+/)) { if (RLENGTH > m) m = RLENGTH; $0 = substr($0, RSTART + RLENGTH) } } END { print m + 0 }' "$work/shown")"
+    fence_length=$((longest >= 4 ? longest + 1 : 4))
+    (($(wc -c <"$work/shown") + 2 * fence_length <= share + 8)) && break
+  done
+  fence="$(printf '%*s' "$fence_length" '' | tr ' ' '`')"
   {
-    printf '$ %s\nexit %s\n\n<details><summary>Last 50 lines of output</summary>\n\n````text\n' "$command" "$code"
-    tail -n 50 "$work/output" | tail -c "$share" | { iconv -c -f UTF-8 -t UTF-8 || true; } >"$work/shown"
+    printf '$ %s\nexit %s\n\n<details><summary>Last 50 lines of output</summary>\n\n%stext\n' "$command" "$code" "$fence"
     cat "$work/shown"
     # The closing fence needs a line of its own.
     if [[ -s "$work/shown" && "$(tail -c 1 "$work/shown" | od -An -tu1 | tr -d ' ')" != 10 ]]; then echo; fi
-    printf '````\n\n</details>\n\n'
+    printf '%s\n\n</details>\n\n' "$fence"
   } >>"$comment"
   if [[ $code != 0 ]]; then
     result=failure
