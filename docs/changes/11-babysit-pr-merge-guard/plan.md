@@ -480,6 +480,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: the mode check and the octal quoting already in `skills/babysit-pr/scripts/verify-local.sh` (`refuse`, `is_file`).
     - Conventions: test first; bash 3.2 and BWK awk.
     - Commit: `feat(babysit-pr): read before-merge commands from a plain file`
+    - As built: the byte check reads the file through `od -An -v -tu1` and an awk loop over byte values, not `tr`, because awk and bash both cut a line at a NUL and the quoted line must show it as `\000`. A last line without a line feed is read too. This repository's `.claude/before-merging` came in with the test commit (`fca9a4d`), because a case reads it; step 56 adds only the docs.
 55. Quote the run command, require a numeric PR, and quote the base in the moved message (R12).
     - Test first: a copy of the script under a path with a space, its `--list` output run as printed; `verify-local.sh x 1 2` and `--list x` exit 2; a base name with `é` shows `\303\251` in the moved message; `--list` on `none` ends with the run command. Commit `test(babysit-pr): reproduce a run command that breaks on a space`.
     - Fix: `printf 'to run: %q %s %s %s\n'`; `[[ $pr =~ ^[0-9]+$ ]] || usage`; the moved message goes through the same escape as `refuse`.

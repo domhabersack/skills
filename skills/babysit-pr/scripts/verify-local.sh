@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs a pull request's before-merge checks on this machine and records the
 # result as the commit status `local-verification` on its head SHA, so branch
-# protection can require it. The commands are the `Before merging:` list under
-# `## Verifying your work` in the base branch's CLAUDE.md, never the PR's own.
+# protection can require it. The commands are the lines of the base branch's
+# .claude/before-merging, never the PR's own.
 # Refuses PRs from forks and from authors without write access, since it runs
 # their code here. No model runs in it.
 #
@@ -77,7 +77,7 @@ refuse() {
 }
 
 # Fetch the base and the PR head into refs of this run's own, so the base's
-# CLAUDE.md is read fresh whatever the clone's fetch refspec covers, and
+# .claude/before-merging is read fresh whatever the clone's fetch refspec covers, and
 # another run of the same PR can't delete them.
 base_ref="refs/verify-local/$pr-$$-base"
 head_ref="refs/verify-local/$pr-$$"
@@ -94,118 +94,52 @@ if [[ $list == no && ( "$want_head" != "$sha" || "$want_base" != "$(git rev-pars
   exit 1
 fi
 
-# A symlinked CLAUDE.md fails: git show prints the link's text, and the
-# file /babysit-pr shows the owner must be the file read here.
-mode="$(git ls-tree --full-tree "$base_ref" -- CLAUDE.md | cut -c1-6)"
+file=.claude/before-merging
+# A symlink fails: git show prints the link's text, and the file /babysit-pr
+# shows the owner must be the file read here. A directory is no file.
+mode="$(git ls-tree --full-tree "$base_ref" -- "$file" | cut -c1-6)"
 if [[ "$mode" == 120000 ]]; then
-  refuse "CLAUDE.md on $base is a symlink; replace it with the file it points to"
+  refuse "$file on $base is a symlink; replace it with the file it points to"
+elif [[ "$mode" != 100644 && "$mode" != 100755 ]]; then
+  refuse "can't find $file on $base; add one, or write none in it"
 fi
-# A directory, or anything else that isn't a file, is no CLAUDE.md.
-is_file=false
-if [[ "$mode" == 100644 || "$mode" == 100755 ]]; then is_file=true; fi
 
-# The commands of the one layout R14 accepts: the file's only
-# `## Verifying your work` heading, its only line reading exactly
-# `Before merging:` at column 0 inside that section, with at least one
-# item, then up to the next heading only blank lines, `- ` items that
-# start with a single-backtick code span (the command), and lines indented
-# by two or more spaces (skipped). `Before merging: none` comes out as \003.
-# Anything else comes out as one line marked \001 (a line it can't read) or
-# \002 (no such list), so the run fails instead of misreading the file. A file that isn't valid UTF-8
-# fails, and awk reads bytes in the C locale, so the result doesn't depend on
-# the locale; a reader that fails fails the run, since no output reads as none.
-listed=""
-# awk cuts a line at its first NUL, which would hide the rest of it.
-if $is_file &&
-  [[ "$(git cat-file -s "$base_ref:CLAUDE.md")" != "$(git show "$base_ref:CLAUDE.md" | LC_ALL=C tr -d '\000' | wc -c | tr -d ' ')" ]]; then
-  refuse "can't read CLAUDE.md on $base"
+# Only printable ASCII and line feeds, so a terminal can't show the owner a
+# command other than the one that runs. od reads the bytes, since awk and
+# bash both cut a line at a NUL; the first other line comes out in octal.
+bad="$(git show "$base_ref:$file" | od -An -v -tu1 | awk '
+  { for (i = 1; i <= NF; i++) {
+      if ($i == 10) { if (bad) { done = 1; print out; exit } out = ""; continue }
+      if ($i < 32 || $i > 126) { bad = 1; out = out sprintf("\\%03o", $i) }
+      else out = out sprintf("%c", $i)
+    } }
+  END { if (bad && !done) print out }')"
+if [[ -n "$bad" ]]; then
+  refuse "can't read $file on $base: $bad"
 fi
-if $is_file &&
-  ! listed="$(git show "$base_ref:CLAUDE.md" | iconv -f UTF-8 -t UTF-8 2>/dev/null | LC_ALL=C awk '
-  { line[NR] = $0 }
-  /^## Verifying your work[[:space:]]*$/ { sections++; start = NR }
-  /^[[:space:]]*Before merging:/ { lists++; at = NR }
-  END {
-    # Any other line that says "merging" may name a list: a wrapped label,
-    # an entity, another space or markup between the words all keep the word
-    # whole. It fails rather than read as no checks or hide behind the list.
-    for (i = 1; i <= NR; i++)
-      if (line[i] !~ /^[[:space:]]*Before merging:/ && tolower(line[i]) ~ /merging/) { print "\001" line[i]; exit }
-    if (sections != 1 || lists != 1 || at < start || line[at] !~ /^Before merging:/) { print "\002"; exit }
-    # Fences are read as CommonMark reads them, so a label inside one is not
-    # the list and a heading inside one does not end the section. A comment
-    # could hide the label in the rendered file, so any comment fails.
-    fence = ""
-    for (i = start + 1; i < at; i++) {
-      l = line[i]
-      if (index(l, "<!--")) { print "\002"; exit }
-      if (match(l, /^ ? ? ?(````*|~~~~*)/)) {
-        run = substr(l, RSTART, RLENGTH)
-        sub(/^ */, "", run)
-        rest = substr(l, RSTART + RLENGTH)
-        if (fence == "") {
-          if (substr(run, 1, 1) == "`" && index(rest, "`")) { print "\002"; exit }
-          fence = run
-          continue
-        }
-        if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence) && rest ~ /^[ \t]*$/) { fence = ""; continue }
-      }
-      if (fence == "" && l ~ /^##?#?#?#?#?( |$)/) { print "\002"; exit }
-    }
-    if (fence != "") { print "\002"; exit }
-    # "none" says there are no checks, so nothing may be listed under it.
-    if (line[at] ~ /^Before merging: none[[:space:]]*$/) {
-      for (i = at + 1; i <= NR && line[i] !~ /^##?#?#?#?#?( |$)/; i++)
-        if (line[i] !~ /^[ \t]*$/) { print "\001" line[i]; exit }
-      print "\003"
-      exit
-    }
-    if (line[at] !~ /^Before merging:[[:space:]]*$/) { print "\001" line[at]; exit }
-    items = 0
-    for (i = at + 1; i <= NR; i++) {
-      l = line[i]
-      if (l ~ /^##?#?#?#?#?( |$)/) break
-      if (l ~ /^[ \t]*$/) continue
-      if (l ~ /^- `[^`]+`([^`]|$)/) {
-        match(l, /`[^`]+`/)
-        c = substr(l, RSTART + 1, RLENGTH - 2)
-        # A control character, C1 control or bidi override could make a
-        # terminal show the owner another command, so only printable ASCII.
-        if (c ~ /^[ -~]+$/) { command[++items] = c; continue }
-      }
-      if (items && l ~ /^  /) continue
-      print "\001" l
-      exit
-    }
-    if (!items) { print "\002"; exit }
-    for (i = 1; i <= items; i++) print command[i]
-  }
-')"; then
-  refuse "can't read CLAUDE.md on $base"
-fi
+
 commands=()
-if [[ -n "$listed" ]]; then
-  while IFS= read -r command; do
-    commands+=("$command")
-  done <<<"$listed"
-fi
+while IFS= read -r command || [[ -n "$command" ]]; do
+  [[ -z "${command// /}" ]] || commands+=("$command")
+done < <(git show "$base_ref:$file")
 
-# No output means no CLAUDE.md. Like a label it can't read, that fails:
-# success without running anything takes an explicit "Before merging: none".
-if [[ ${#commands[@]} == 0 || "${commands[0]}" == $'\002' ]]; then
-  refuse "can't find the Before merging list under ## Verifying your work; add one, or Before merging: none"
-elif [[ "${commands[0]}" == $'\003' ]]; then
+# Success without running anything takes an explicit none, so an empty file
+# fails rather than pass as no checks.
+if [[ ${#commands[@]} == 0 ]]; then
+  refuse "nothing in $file on $base; write none if there are no checks"
+fi
+for command in "${commands[@]}"; do
+  if [[ "$command" == none && ${#commands[@]} != 1 ]]; then
+    refuse "none in $file on $base must be its only line"
+  elif [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then
+    refuse "placeholder in before-merge command: $command"
+  fi
+done
+if [[ "${commands[0]}" == none ]]; then
   post_status success "no before-merge checks"
   run_line
   exit 0
 fi
-for command in "${commands[@]}"; do
-  if [[ "$command" == $'\001'* ]]; then
-    refuse "can't read Before merging command: ${command#$'\001'}"
-  elif [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then
-    refuse "placeholder in Before merging command: $command"
-  fi
-done
 if [[ $list == yes ]]; then
   echo "would run, in order, at $sha:"
   printf '  %s\n' "${commands[@]}"
