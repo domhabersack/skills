@@ -87,13 +87,17 @@ done < <(jq -rn --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/revi
 jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
-  def verdict_marker: contains("<!-- review-change:");
+  # A verdict ends in its tally, as review-change writes it; a comment that
+  # only mentions one is an ordinary comment.
+  def verdict_marker: (sub("\\s+$"; "") | split("\n") | last | test("^<!-- review-change: \\{.*\\} -->\\s*$"));
   def answer_marker: contains("<!-- babysit-pr");
+  # The comment verify-local.sh posts is mostly command output: no markers in it count.
+  def local_verification: startswith("## Local verification of");
   $head[0].data.repository.pullRequest as $pr
   | ($pr.commits.nodes[0].commit.committedDate // "") as $pushed
   | [$t[0][] | select(.isResolved | not)] as $threads
   # URLs a write user answered with `<!-- babysit-pr: answered <url>... -->`.
-  | [$c[0][] | select((.author.login | ok) and (.body | answer_marker))
+  | [$c[0][] | select((.author.login | ok) and (.body | answer_marker) and (.body | local_verification | not))
       | .body | scan("<!-- babysit-pr: answered ([^>]*?) -->") | .[0] | splits("\\s+") | select(. != "")] as $answered
   # Each reviewer'"'"'s latest approval supersedes their earlier reviews.
   | ([$r[0][] | select(.state == "APPROVED" and .author != null)] | group_by(.author.login)
@@ -107,10 +111,10 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   # A change request with no body has nothing to answer: a push closes it.
   | [$requests[] | select((.body // "") == "" and .submittedAt > $pushed)] as $new_bare_requests
   | [$c[0][] | select(.author.login | ok)
-      | select((.body | verdict_marker) or (.body | answer_marker) or (.body | startswith("## Local verification of")) | not)
+      | select((.body | verdict_marker) or (.body | answer_marker) or (.body | local_verification) | not)
       | select(.url | IN($answered[]) | not)] as $open_comments
-  | [$c[0][] | select(.body | verdict_marker)
-      | .tally = (try ([.body | capture("<!-- review-change: (?<t>\\{.*\\}) -->"; "g").t] | last | fromjson) catch null)] as $verdicts
+  | [$c[0][] | select((.body | verdict_marker) and (.body | local_verification | not))
+      | .tally = (try (.body | sub("\\s+$"; "") | split("\n") | last | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
   | {
       act: (
         [$threads[] | select(.comments.nodes[0].author.login | ok)

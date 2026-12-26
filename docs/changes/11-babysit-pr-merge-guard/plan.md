@@ -80,7 +80,7 @@ Steps 1–3 were rewritten after the fifth review, when the spec moved the owner
      - a write user's thread is listed under `act`
      - a read user's thread is listed under `not acted on` with its URL only, no body
      - a resolved thread is left out
-     - a `review-change` verdict comment (body containing `<!-- review-change:`) by a write user is listed under `act`
+     - a `review-change` verdict comment (body whose last non-blank line is a `<!-- review-change: {...} -->` tally, and not a `## Local verification of` comment; changed in step 77) by a write user is listed under `act`
      - one from a read user is not
      - an admin user counts as write
      - `gh` failing makes the script exit non-zero
