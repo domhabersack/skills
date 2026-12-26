@@ -499,6 +499,37 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Check every Changes bullet against the diff (`CLAUDE.md`, Things Claude gets wrong). List the deleted Markdown-layout tests and why, the changed tests, and the follow-up in #35. Add the code reviewer's "As built" line under "Things Claude gets wrong" (owner's choice), commit `docs: note plan departures in the step they change`. Put the head SHA above fresh output, then run the evals (steps 54 to 57 change `skills/babysit-pr/` and an eval case).
     - Commit: none
 
+59. Read the whole file in the byte check (R14).
+    - Test first: `tests/babysit-pr/verify-local.test.sh` "a long file with a bad first line": a 500-line CRLF file posts the can't-read failure on a run, and `--list` prints it and exits 0. Commit `test(babysit-pr): reproduce a long file ending the run with SIGPIPE`.
+    - Fix: the byte check's awk skips the rest of its input after the first bad line (`if (done) next`) instead of `exit`, so `od` and `git show` never get SIGPIPE.
+    - Files: as step 54.
+    - Commit: `fix(babysit-pr): read the whole file before refusing a line`
+60. Skip comment lines (R14).
+    - Test first: "comment lines are skipped" (`# check`, then `touch "$MARK"`: runs, and `--list` doesn't show the comment) and "a file of only comments" (`  # no checks yet`: posts "nothing in"). Commit `test(babysit-pr): reproduce a comment-only file posting success`.
+    - Fix: the read loop skips lines whose first character other than a space is `#`.
+    - Files: as step 54.
+    - Commit: `fix(babysit-pr): skip comment lines in before-merging`
+61. Run on the whole head tree (R18).
+    - Test first: the adversarial reviewer's "a sparse clone" (review comment 8096495937). Commit `test(babysit-pr): reproduce a sparse clone hiding a failing test`.
+    - Fix: `git -c core.sparseCheckout=false worktree add`, and check the reviewer's test fails without it.
+    - Files: as step 54.
+    - Commit: `fix(babysit-pr): run before-merge commands on the whole head tree`
+62. Post a well-formed comment that fits, before the status (R19).
+    - Test first: "output without a final line feed", "many commands with long output" and "the comment fails, then a retry", from the same review. Commit `test(babysit-pr): reproduce comment bodies GitHub would mangle or reject`.
+    - Fix: end each output block with a line feed before its fence; take each command's header, fences and command line out of the 60,000-byte budget before sharing it; post the comment, then the status.
+    - Files: as step 54.
+    - Commit: `fix(babysit-pr): post a comment that fits before the status`
+63. Run AC8 live.
+    - Test first: none: a live run.
+    - Open a PR on the scratch repository adding `.claude/before-merging` with `true`; the owner approves and merges it. Then `verify-local.sh --list 2` and the printed command from a clone, on scratch PR #2, and `gh pr checks 2` and the comment's URL pasted unedited.
+    - Commit: none
+64. Docs and the PR description.
+    - Test first: none: no behavior change.
+    - Files: `README.md` (comment lines), `CLAUDE.md` (the code reviewer's fourth line, owner's choice), the PR description (Changes bullets checked against the diff, the `already verified` wording, the Verification fences, head SHA output), then the evals.
+    - Commits: `docs: describe comment lines in before-merging`, `docs: rerun live checks a change alters`
+
+After step 64, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 58, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 53, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter` (owner's standing request, 2026-12-26).
@@ -538,6 +569,6 @@ After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- n
 - A scratch PR with a write-access comment, a non-write comment, and a failing lint ends green, with the write thread replied to and resolved, the other listed and untouched, and the PR not merged → manual run of `/babysit-pr #<n>`. Then `gh pr view <n> --json state,statusCheckRollup,reviewThreads` shows `OPEN`, every check `SUCCESS`, and the write thread `isResolved: true`. The trust filter is also covered by `tests/babysit-pr/trusted-threads.test.sh`.
 - Asks before local verification, and on "no" posts nothing → the same manual run, answering no. `gh api repos/{owner}/{repo}/commits/<sha>/statuses --jq '.[].context'` has no `local-verification`.
 - A thread the agent disagrees with gets its reasons and stays open, and a `local-verification` `success` from another account isn't ready → step 24's live run; the PR's `reviewThreads` from `gh api graphql` and the agent's report in the PR
-- `verify-local.sh` by hand posts `success` and a comment → run it on the scratch PR in a scratch repo whose `CLAUDE.md` has `Before merging:` with `` `true` ``. The PR's checks show `local-verification` for the head SHA.
+- `verify-local.sh` by hand posts `success` and a comment → step 63: `verify-local.sh --list <pr>`, then the printed run command, on a scratch PR whose base has a `.claude/before-merging` with `true`. The PR's checks show `local-verification` `success` on the head SHA, and the PR has the comment.
 - `babysit-pr` trigger evals and `pr-babysitter` output evals pass on Sonnet and Opus → `evals/run.sh babysit-pr pr-babysitter`, run by the owner, ends in `PASS` lines for both models
 - `tests/run.sh`, `claude plugin validate .`, and `npx skills add . --list` (7 skills) pass → their output in the PR description
