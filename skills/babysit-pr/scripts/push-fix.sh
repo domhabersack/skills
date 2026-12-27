@@ -52,24 +52,12 @@ cleanup() {
 trap cleanup EXIT
 git fetch -q origin "+refs/heads/$base:$base_ref" "+refs/heads/$head:$head_ref"
 
-# The same form as .claude/before-merging. It comes from the base, so a PR
-# can't weaken its own checks.
 file=.claude/checks
-mode="$(git ls-tree --full-tree "$base_ref" -- "$file" | cut -c1-6)"
-[[ "$mode" == 100644 || "$mode" == 100755 ]] ||
-  refuse "can't find $file on $base; add a file with one command per line, or none in it."
-if [[ "$(git show "$base_ref:$file" | LC_ALL=C tr -d '\n -~' | wc -c)" -gt 0 ]]; then
-  refuse "can't read $file on $base: only printable ASCII and line feeds are allowed."
+if ! list="$("$(dirname "$0")/read-commands.sh" "$base_ref" "$base" "$file" "$file")"; then
+  refuse "$list"
 fi
 commands=()
-while IFS= read -r command || [[ -n "$command" ]]; do
-  trimmed="${command#"${command%%[! ]*}"}"
-  [[ -z "$trimmed" || "$trimmed" == "#"* ]] || commands+=("$command")
-done < <(git show "$base_ref:$file")
-[[ ${#commands[@]} -gt 0 ]] || refuse "nothing in $file on $base; write none if there are no checks."
-for command in "${commands[@]}"; do
-  [[ "$command" != none || ${#commands[@]} == 1 ]] || refuse "none in $file on $base must be its only line."
-done
+while IFS= read -r command; do commands+=("$command"); done <<<"$list"
 
 # failed holds a "<commit> <check>" line per failure, and passed the commit
 # that passed the commands with the version of the file they came from. Names
