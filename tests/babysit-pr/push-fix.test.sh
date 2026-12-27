@@ -131,7 +131,7 @@ setup true
 ln -sf ../file "$ORIGIN/.claude/checks"
 g -C "$ORIGIN" commit -q -am "chore: link"
 run 7
-refused "can't find .claude/checks on main"
+refused ".claude/checks on main is a symlink"
 
 name="only comments"
 setup '# nothing'
@@ -414,6 +414,13 @@ run 7
 fix two
 run 8
 [[ $code == 0 ]] || fail "should run in the same clone, got $code: $out"
+
+name="a placeholder"
+setup 'echo x >>"$RAN"' 'evals/run.sh <skill or agent>...'
+run --start 7
+refused "placeholder in .claude/checks command: evals/run.sh <skill or agent>..."
+run 7
+refused "placeholder in .claude/checks command"
 
 name="usage"
 setup true
