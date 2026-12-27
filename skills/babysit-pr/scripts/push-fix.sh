@@ -42,7 +42,9 @@ default="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
 base_ref="refs/push-fix/$pr-$$-base"
 head_ref="refs/push-fix/$pr-$$-head"
 output="$(mktemp)"
+running=no
 cleanup() {
+  [[ $running == no ]] || note_left
   git update-ref -d "$base_ref" 2>/dev/null || true
   git update-ref -d "$head_ref" 2>/dev/null || true
   rm -f "$output"
@@ -82,6 +84,13 @@ if [[ $start == yes ]]; then
 fi
 touch "$state/failed"
 
+# The untracked files the commands left behind, such as a coverage report. The
+# next run doesn't take them for a file the fix forgot.
+root="$(git rev-parse --show-toplevel)"
+untracked() { git -C "$root" ls-files --others --exclude-standard | LC_ALL=C sort; }
+note_left() { untracked >"$state/left"; }
+touch "$state/left"
+
 stop_after_three() {
   local stuck
   stuck="$(cut -d' ' -f2- "$state/failed" | LC_ALL=C sort | LC_ALL=C uniq -c | LC_ALL=C awk '$1 >= 3 { sub(/^ *[0-9]+ /, ""); print "  " $0 }')"
@@ -99,14 +108,16 @@ record_pass() {
 stop_after_three
 
 sha="$(git rev-parse HEAD)"
-[[ -z "$(git status --porcelain)" ]] ||
-  refuse "the clone has uncommitted changes, so the commands would test something other than the commit. Commit them, or move them out."
+uncommitted="$(git status --porcelain --untracked-files=no; untracked | LC_ALL=C comm -23 - "$state/left")"
+[[ -z "$uncommitted" ]] ||
+  refuse "the clone has uncommitted changes, so the commands would test something other than the commit. Commit them, or move them out:
+$uncommitted"
 git merge-base --is-ancestor "$head_ref" HEAD ||
   refuse "$head on GitHub has commits this clone's HEAD lacks. Bring them in first."
 
-root="$(git rev-parse --show-toplevel)"
 version="$sha $(git rev-parse "$base_ref:$file")"
 if [[ "${commands[0]}" != none && "$(cat "$state/passed" 2>/dev/null || true)" != "$version" ]]; then
+  running=yes
   for command in "${commands[@]}"; do
     echo "\$ $command"
     code=0
@@ -120,6 +131,8 @@ if [[ "${commands[0]}" != none && "$(cat "$state/passed" 2>/dev/null || true)" !
     fi
     record_pass "$command"
   done
+  note_left
+  running=no
   [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=no)" ]] ||
     refuse "the commands changed tracked files or HEAD, so what passed isn't the commit. Commit or undo it."
   echo "$version" >"$state/passed"
