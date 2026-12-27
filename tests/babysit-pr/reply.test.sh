@@ -202,6 +202,16 @@ for text in "${hides[@]}"; do
   refused "code fence"
 done
 
+name="a change request with no text"
+for verb in "fixed 1234567" "ask $question"; do
+  setup
+  jq '.data.repository.pullRequest.reviews.nodes[0].body = ""' "$PR_JSON" >"$PR_JSON.new"
+  mv "$PR_JSON.new" "$PR_JSON"
+  on_act "https://x/7#pullrequestreview-41" || fail "should start on the act list"
+  run 7 "${verb%% *}" "https://x/7#pullrequestreview-41" "${verb#* }"
+  refused "nothing to answer"
+done
+
 name="usage"
 setup
 for args in "" "7 fixed https://x/7#discussion_r11" "7 done https://x/7#discussion_r11 1234567" "x fixed https://x/7#discussion_r11 1234567" "7 fixed https://x/7#discussion_r11 HEAD" "7 ask https://x/7#discussion_r11 $dir/missing"; do
