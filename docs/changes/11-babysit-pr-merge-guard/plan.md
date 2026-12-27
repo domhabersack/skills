@@ -751,6 +751,47 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description: delete the stray SHA line at its top; the `trusted-threads.sh` Changes bullet names the step 99 to 102 rules; the Risks bullet's bound reads "once per `/babysit-pr` run, until the agent answers it as needing no change"; the live-run notes list steps 99 to 102's fixes; and the twenty-eighth-review section.
     - Commit: none
 
+105. Reopen a resolved thread only for a write user, and keep it open on the agent's question (R2, R3).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-ninth review's stranger reply in a thread the agent resolved (stays out of `act`, listed under `not_acted_on`), and its "a reopened thread the agent answered with a question should stay on the act list (R3)", plus a second input for each: two stranger replies, and the agent's fix reply after the owner's new request, which closes the thread again.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (the permission check covers every thread's authors; `open_thread` moves into the second jq program, after `ok`, and tests the last write user's comment for this account's `Fixed in <sha>.`), `agents/pr-babysitter.md` (a thread's reply is `Fixed in <sha>.`), `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:47` (`open_thread`)
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+; no apostrophe in the jq program
+    - Commits: `test(babysit-pr): reproduce strangers and questions misreading a thread`, `fix(babysit-pr): reopen a resolved thread for write users only`
+106. Read a thread's comments past the first 100 (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`: a write user's thread whose owner's request is the 101st comment, on the thread's second page.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (`comments` gets `pageInfo`; each thread with a next page is read through `node(id:)` until its last page, refusing a repeated cursor as `paginate` does), `tests/babysit-pr/trusted-threads.test.sh` (the fake `gh` answers a thread query with `$GRAPHQL_THREAD`)
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:51` (`paginate`)
+    - Conventions: as step 105
+    - Commits: `test(babysit-pr): reproduce a thread's later comments being lost`, `fix(babysit-pr): read every comment of a long thread`
+107. Read each dismissal's previous state (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`: the twenty-ninth review's change request superseded by an approval a push dismissed, and a change request the owner dismissed by hand (out of `act`), plus a stranger's dismissed change request (out of `not_acted_on`).
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (`paginate` takes the connection's arguments; `timelineItems(itemTypes: [REVIEW_DISMISSED_EVENT])` gives each dismissed review's previous state; an approval is a review that is or was approved; a dismissed change request is withdrawn), `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:148` (`$approved_at`)
+    - Conventions: as step 105
+    - Commits: `test(babysit-pr): reproduce dismissed reviews read by their state`, `fix(babysit-pr): read a dismissed review by its previous state`
+108. Report a bypass value that isn't a string as unreadable (R10).
+    - Test first: `tests/babysit-pr/check-protection.test.sh`: `current_user_can_bypass` of `true` and of `5`.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh` (only a string is read), `tests/babysit-pr/check-protection.test.sh`
+    - Commits: `test(babysit-pr): reproduce a bypass value that isn't a string`, `fix(babysit-pr): read only a string as a ruleset's bypass`
+109. Match the origin URL in any case (R10).
+    - Test first: `tests/babysit-pr/check-protection.test.sh`: an HTTPS and an SSH origin spelling the repository in another case.
+    - Files: `skills/babysit-pr/scripts/check-protection.sh` (`nocasematch` around the push-URL `case`), `tests/babysit-pr/check-protection.test.sh`
+    - Commits: `test(babysit-pr): reproduce an origin in another case being refused`, `fix(babysit-pr): match the origin URL in any case`
+110. Read a redirection in and out of a file as a command (R16).
+    - Test first: `tests/babysit-pr/verify-local.test.sh`: `wc -l <change.txt >"$MARK"`, and `sort <change.txt >"$MARK"`.
+    - Files: `skills/babysit-pr/scripts/verify-local.sh` (a placeholder's last character before `>` isn't a space), `tests/babysit-pr/verify-local.test.sh`
+    - Commits: `test(babysit-pr): reproduce redirections read as a placeholder`, `fix(babysit-pr): end a placeholder on a character that isn't a space`
+111. Describe the new rules where the lists are named.
+    - Test first: none: no behavior change; the usage test from step 94 checks the usage's last line.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (header; the fence comment rewrapped to the width of its neighbors), `skills/babysit-pr/SKILL.md` (step 1)
+    - Commit: `docs(babysit-pr): describe reopened threads and dismissal states`
+112. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: the head's SHA above the test and lint output; the Changes bullets for `trusted-threads.sh`, `check-protection.sh` and `verify-local.sh`; the live-run notes list steps 105 to 110; the twenty-ninth-review section, which also records the standards findings left in pushed history and the four `fix:` commits (2363f90, 589864a, c4a131d, 77efbd5) that change instructions with no failing test before them, and the grader changes in 2328284, 2e560cb and 6eeb1d2.
+    - Commit: none
+
+After step 112, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 104, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 98, no script changed, so the tests, lints and evals at `3839525` stand.
