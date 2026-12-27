@@ -85,11 +85,13 @@ fi
 touch "$state/failed"
 
 # The untracked files the commands left behind, such as a coverage report. The
-# next run doesn't take them for a file the fix forgot.
+# next run doesn't take them for a file the fix forgot. They stay in this
+# working tree whichever PR it works on, so the list does too.
 root="$(git rev-parse --show-toplevel)"
 untracked() { git -C "$root" ls-files --others --exclude-standard | LC_ALL=C sort; }
-note_left() { untracked >"$state/left"; }
-touch "$state/left"
+left="$(git rev-parse --absolute-git-dir)/babysit-pr-left"
+note_left() { untracked >"$left"; }
+touch "$left"
 
 stop_after_three() {
   local stuck
@@ -108,7 +110,7 @@ record_pass() {
 stop_after_three
 
 sha="$(git rev-parse HEAD)"
-uncommitted="$(git status --porcelain --untracked-files=no; untracked | LC_ALL=C comm -23 - "$state/left")"
+uncommitted="$(git status --porcelain --untracked-files=no; untracked | LC_ALL=C comm -23 - "$left")"
 [[ -z "$uncommitted" ]] ||
   refuse "the clone has uncommitted changes, so the commands would test something other than the commit. Commit them, or move them out:
 $uncommitted"
