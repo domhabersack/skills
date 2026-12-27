@@ -92,11 +92,12 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   # that only mentions either is an ordinary comment. The comment verify-local.sh
   # posts is mostly command output, so one from a write user is never a marker.
   def last_line: [split("\n")[] | select(test("\\S"))] | last // "";
-  # A marker counts only where it ends that line, and not on an indented line,
-  # which Markdown shows as quoted code. Only the text from the last "<!-- " on
-  # is tested, so a long line costs no more than reading it.
+  # A marker counts only where it ends that line, and not on a line Markdown
+  # shows as code (four spaces or a tab of indent) or as a quote (">" after up
+  # to three spaces). Only the text from the last "<!-- " on is tested, so a
+  # long line costs no more than reading it.
   def tail_marker: last_line as $l
-    | if ($l | test("^\\S")) and ($l | contains("<!-- ")) then "<!-- " + ($l | split("<!-- ") | last) else "" end;
+    | if ($l | test("^ {0,3}[^\\s>]")) and ($l | contains("<!-- ")) then "<!-- " + ($l | split("<!-- ") | last) else "" end;
   def marker: (.body // "") as $b | ($b | tail_marker) as $m
     | if (.author.login | ok) and ($b | startswith("## Local verification of")) then "local"
       elif $m | test("^<!-- review-change: \\{.*\\} -->\\s*$") then "verdict"
