@@ -70,7 +70,8 @@ for command in "${commands[@]}"; do
 done
 
 # failed holds a "<commit> <check>" line per failure, and passed the commit
-# that passed the commands with the version of the file they came from.
+# that passed the commands with the version of the file they came from. Names
+# compare as bytes, since a UTF-8 locale can sort different ones as equal.
 state="$(cd "$(git rev-parse --git-common-dir)" && pwd)/babysit-pr/$pr"
 mkdir -p "$state"
 if [[ $start == yes ]]; then
@@ -83,15 +84,16 @@ touch "$state/failed"
 
 stop_after_three() {
   local stuck
-  stuck="$(cut -d' ' -f2- "$state/failed" | sort | uniq -c | awk '$1 >= 3 { sub(/^ *[0-9]+ /, ""); print "  " $0 }')"
+  stuck="$(cut -d' ' -f2- "$state/failed" | LC_ALL=C sort | LC_ALL=C uniq -c | LC_ALL=C awk '$1 >= 3 { sub(/^ *[0-9]+ /, ""); print "  " $0 }')"
   [[ -n "$stuck" ]] || return 0
   echo "stop: failed on 3 commits, so report it as blocked and push nothing more:"
   echo "$stuck"
   exit 3
 }
-record_failure() { grep -qxF -- "$sha $1" "$state/failed" || echo "$sha $1" >>"$state/failed"; }
+record_failure() { LC_ALL=C grep -qxF -- "$sha $1" "$state/failed" || echo "$sha $1" >>"$state/failed"; }
 record_pass() {
-  awk -v name="$1" '{ line = $0; sub(/^[^ ]* /, ""); if ($0 != name) print line }' "$state/failed" >"$state/failed.new"
+  # Through the environment, since awk reads backslash escapes in a -v value.
+  name="$1" LC_ALL=C awk '{ line = $0; sub(/^[^ ]* /, ""); if ($0 != ENVIRON["name"]) print line }' "$state/failed" >"$state/failed.new"
   mv "$state/failed.new" "$state/failed"
 }
 stop_after_three
@@ -160,9 +162,12 @@ if ((finished < 2)); then
 fi
 
 name='(if (.workflow // "") == "" then "" else .workflow + "/" end) + .name'
-while IFS= read -r check; do record_pass "$check"; done < <(jq -r ".[] | select(.bucket == \"pass\") | $name" <<<"$checks")
 not_passed='.[] | select(.bucket == "fail" or .bucket == "cancel")'
-while IFS= read -r check; do record_failure "$check"; done < <(jq -r "$not_passed | $name" <<<"$checks")
+# GitHub can list a name twice, for two events, so it passed only if neither
+# failed. "on GitHub" tells a check from a command with the same text.
+passed="[$not_passed | $name] as \$failed | .[] | select(.bucket == \"pass\") | $name | select(IN(\$failed[]) | not)"
+while IFS= read -r check; do record_pass "$check on GitHub"; done < <(jq -r "$passed" <<<"$checks")
+while IFS= read -r check; do record_failure "$check on GitHub"; done < <(jq -r "$not_passed | $name" <<<"$checks")
 failing="$(jq -r "$not_passed | \"  \" + $name + \": \" + .link" <<<"$checks")"
 if [[ -z "$failing" ]]; then
   echo "green: every command and every check on GitHub passed."
