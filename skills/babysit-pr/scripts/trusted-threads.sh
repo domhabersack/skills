@@ -115,9 +115,10 @@ done < <(jq -rn --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/revi
   + [$r[0][].author.login] + [$c[0][].author.login]
   | map(select(. != null)) | unique | .[]')
 
-jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.json" \
+jq -L "$(dirname "$0")" -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.json" \
   --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" \
   --slurpfile d "$tmp/timelineItems.json" '
+  include "markers";
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
   # GitHub leaves a thread resolved when someone replies in it, so a thread
   # this account resolved stays closed only while the last write user to
@@ -139,32 +140,7 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
   # review-change writes its tally and the agent its answered marker. A comment
   # that only mentions either is an ordinary comment. The comment verify-local.sh
   # posts is mostly command output, so one from a write user is never a marker.
-  # A marker counts only in two forms, and never inside a fence as this pass
-  # reads fences, which is line by line rather than as Markdown does, so a
-  # layout it misreads can go either way (spec Concerns): its line is the
-  # marker alone after up to three spaces, or, for an answer, the agent
-  # one-line "Fixed in <sha>." form at the top of the comment or after a blank
-  # line. A fence opened above it and never closed makes it code. One pass
-  # over the lines, so a long comment costs no more than reading it.
-  # An open fence is kept as its opening run, which a closing run starts with,
-  # so each line is tested against fixed patterns only. A backtick run followed
-  # by another backtick on its line is inline code, not a fence. A fence may
-  # start a list item, after its bullet or number.
-  def fence_open: reduce .[] as $x (null; . as $f
-      | if $f == null then
-          [$x | capture("^ {0,3}(?:(?:[-+*]|[0-9]{1,9}[.)]) +)?(?:(?<b>`{3,})[^`]*|(?<t>~{3,}).*)$")] | .[0] | .b // .t
-        elif [$x | capture("^ {0,3}(?<r>`+|~+)\\s*$")] | .[0].r // "" | startswith($f) then null
-        else $f end);
-  def tail_marker: [split("\n")[] | rtrimstr("\r")] as $ls
-    | ([range($ls | length) | select($ls[.] | test("\\S"))] | last) as $i
-    | if $i == null or ($ls[:$i] | fence_open) != null then ""
-      else $ls[$i] as $l
-      | if $l | test("^ {0,3}<!-- ") then $l | sub("^ +"; "")
-        elif ($i == 0 or ($ls[$i - 1] | test("\\S") | not))
-          and ($l | test("^Fixed in [0-9a-f]{7,40}\\. <!-- babysit-pr: answered [^>]* -->\\s*$"))
-        then "<!-- " + ($l | split("<!-- ") | last)
-        else "" end
-      end;
+  # The forms a marker takes are in markers.jq, which reply.sh checks too.
   def marker: (.body // "") as $b | ($b | tail_marker) as $m
     | if (.author.login | ok) and ($b | startswith("## Local verification of")) then "local"
       elif $m | test("^<!-- review-change: \\{.*\\} -->\\s*$") then "verdict"

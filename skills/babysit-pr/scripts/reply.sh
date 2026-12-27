@@ -52,6 +52,11 @@ fi
 
 if [[ "$kind" != thread ]]; then
   printf '\n\n<!-- babysit-pr: answered %s -->\n' "$url" >>"$body"
+  # Read as trusted-threads.sh will: the marker must count, or the item stays
+  # on the list and the text joins it as a request.
+  jq -L "$(dirname "$0")" -Rse 'include "markers";
+    (startswith("## Local verification of") | not) and (tail_marker | startswith("<!-- babysit-pr: answered "))' "$body" >/dev/null ||
+    refuse "the text would hide the answered marker. Close every code fence, with as many backticks as opened it, and don't start with '## Local verification of'."
   gh pr comment "$pr" --body-file "$body" >/dev/null
   echo "answered $url"
   exit 0
