@@ -364,3 +364,39 @@ act '[.act[] | select(.kind == "verdict" and .url == "https://x/verdict")] | len
   "a tally in a local verification comment should not replace the head's verdict"
 act '[.act[] | select(.kind == "comment" and .url == "https://x/ask")] | length == 1' \
   "an answered marker in a local verification comment should not answer anything"
+
+# Every kind of comment, from a write user and from a stranger. Each row is a
+# body, where teammate's copy must land, and where visitor's must land, as
+# "<list> <kind>" or "none". A comment is classified by its last non-blank
+# line only; a stranger's comment is always listed, whatever it looks like.
+tally='<!-- review-change: {"sha": "abc123", "verdict": "changes-requested"} -->'
+table="$(jq -n --arg tally "$tally" --arg long "$(printf '%65536s' '')x" '[
+  ["plain",        "Please rename it.",                                        "act comment", "not comment"],
+  ["mention",      "See \($tally) above.\nPlease fix it.",                     "act comment", "not comment"],
+  ["verdict",      "## Review\n\n\($tally)\n",                                  "act verdict", "not verdict"],
+  ["target",       "Please add a test.",                                       "none",        "not comment"],
+  ["answer",       "Fixed in 1234567.\n\n<!-- babysit-pr: answered https://x/AUTHOR-target -->", "none", "not comment"],
+  ["quote",        "I will reply with <!-- babysit-pr: answered https://x/AUTHOR-mention --> soon.\nThanks.", "act comment", "not comment"],
+  ["local",        "## Local verification of abc123\n\n$ make\nexit 0",        "none",        "not comment"],
+  ["local-tally",  "## Local verification of abc123\n\n$ make\n\($tally)",     "none",        "not verdict"],
+  ["empty",        "",                                                         "act comment", "not comment"],
+  ["blank",        "  \n \n",                                                  "act comment", "not comment"],
+  ["long",         $long,                                                      "act comment", "not comment"]
+]')"
+jq -n --argjson rows "$table" '{data: {repository: {pullRequest: {
+  headRefOid: "abc123",
+  commits: {nodes: [{commit: {committedDate: "2026-01-02T00:00:00Z"}}]},
+  reviewThreads: {nodes: []}, reviews: {nodes: []},
+  comments: {nodes: [["teammate", "visitor"][] as $a | $rows | to_entries[]
+    | {author: {login: $a}, body: (.value[1] | gsub("AUTHOR"; $a)), url: "https://x/\($a)-\(.value[0])",
+       createdAt: "2026-01-03T00:00:\(.key + 10)Z"}]}}}}}' >"$GRAPHQL"
+start="$(date +%s)"
+run octocat/hello 7
+[[ $code == 0 ]] || fail "every kind of comment: should succeed: $(cat "$dir/stderr")"
+(($(date +%s) - start < 5)) || fail "every kind of comment: took $(($(date +%s) - start)) seconds"
+while IFS=$'\t' read -r row author want; do
+  got="$(jq -r --arg u "https://x/$author-$row" '
+    [(.act[] | select(.url == $u) | "act \(.kind)"), (.not_acted_on[] | select(.url == $u) | "not \(.kind)")]
+    | if length == 0 then "none" else join(", ") end' <<<"$out")"
+  [[ "$got" == "$want" ]] || fail "every kind of comment: $author's $row should be $want, got $got"
+done < <(jq -r '.[] | "\(.[0])\tteammate\t\(.[2])", "\(.[0])\tvisitor\t\(.[3])"' <<<"$table")
