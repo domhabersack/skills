@@ -129,10 +129,12 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   # URLs a write user answered with `<!-- babysit-pr: answered <url>... -->`.
   | [$comments[] | select((.author.login | ok) and .marker == "answer")
       | .body | tail_marker | capture("<!-- babysit-pr: answered (?<u>[^>]*?) -->").u | splits("\\s+") | select(. != "")] as $answered
-  # Each reviewer'"'"'s latest approval supersedes their earlier reviews.
+  # Each reviewer'"'"'s latest approval supersedes their earlier reviews. A review
+  # with a body counts whatever its state: a push dismisses stale approvals,
+  # including one that asks for something nobody has answered.
   | ([$r[0][] | select(.state == "APPROVED" and .author != null)] | group_by(.author.login)
       | map({key: .[0].author.login, value: (map(.submittedAt) | max)}) | from_entries) as $approved_at
-  | [$r[0][] | select(.state != "DISMISSED" and (.body // "") != "")
+  | [$r[0][] | select((.body // "") != "")
       | select((.author.login | ok) and (.url | IN($answered[]) | not)
       and (.state == "APPROVED" or .submittedAt > ($approved_at[.author.login] // "")))] as $open_reviews
   # Write users whose latest approving, requesting, or dismissed review requests changes.
@@ -162,7 +164,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
         [$threads[] | select(.comments.nodes[0].author.login | ok | not)
           | {kind: "thread", author: .comments.nodes[0].author.login, url: .comments.nodes[0].url}]
         + [$r[0][] | select((.author.login | ok | not) and (.url | IN($answered[]) | not)
-            and (.state == "CHANGES_REQUESTED" or (.state != "DISMISSED" and (.body // "") != "")))
+            and (.state == "CHANGES_REQUESTED" or (.body // "") != ""))
             | {kind: "review", author: .author.login, url}]
         + [$comments[] | select((.author.login | ok | not) and (.url | IN($answered[]) | not) and .marker != "verdict")
             | {kind: "comment", author: .author.login, url}]
