@@ -732,3 +732,41 @@ run octocat/hello 7
 [[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
 act '[.act[], .not_acted_on[] | select(.thread_id == "T_owner" or .url == "https://x/o1")] | length == 0' \
   "a thread the owner resolved after the agent's reply should stay out"
+
+# An answer names its comment by URL. GitHub builds the URL from the
+# repository's current name, so after a rename or transfer every answer names
+# an old URL; the comment it answered must stay answered, not come back to
+# the agent as a request it already fixed.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "owner"}, "body": "Add a log line on retry.", "url": "https://github.com/neworg/hello/pull/7#issuecomment-101", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "teammate"}, "body": "Fixed in 1234567.\n\n<!-- babysit-pr: answered https://github.com/octocat/hello/pull/7#issuecomment-101 -->", "url": "https://github.com/neworg/hello/pull/7#issuecomment-102", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run neworg/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://github.com/neworg/hello/pull/7#issuecomment-101")] | length == 0' \
+  "a comment answered before the repository was renamed should stay answered"
+
+# The same for a review: its answer names the old URL, and the review stays
+# answered after the rename.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": {"login": "owner"}, "state": "COMMENTED", "body": "Split the helper.", "url": "https://github.com/neworg/hello/pull/7#pullrequestreview-201", "submittedAt": "2026-01-03T00:00:00Z"}]},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "Fixed in 1234567.\n\n<!-- babysit-pr: answered https://github.com/octocat/hello/pull/7#pullrequestreview-201 -->", "url": "https://github.com/neworg/hello/pull/7#issuecomment-202", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run neworg/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://github.com/neworg/hello/pull/7#pullrequestreview-201")] | length == 0' \
+  "a review answered before the repository was renamed should stay answered"
