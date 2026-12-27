@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lists what /babysit-pr may act on in a pull request, from users with write,
 # maintain, or admin permission: unresolved review threads, reviews and PR
-# comments that no write user has answered with a comment ending in
+# comments that no write user has answered with a comment whose last line is
 # `<!-- babysit-pr: answered <url> -->`, change requests with no body made
 # since the last push, and the latest review-change verdict if it requested
 # changes on the current head. A reviewer's approval supersedes their earlier
