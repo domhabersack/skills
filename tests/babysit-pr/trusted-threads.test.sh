@@ -662,3 +662,25 @@ act '[.act[] | select(.kind == "review" and .url == "https://x/stale-owner")] | 
   "a write user's approval with a request, dismissed by a later push, should be acted on"
 act '[.not_acted_on[] | select(.kind == "review" and .url == "https://x/stale-visitor" and .author == "visitor")] | length == 1' \
   "a stranger's approval with text, dismissed by a later push, should be listed as not acted on (R2)"
+# A stranger's reply in a write user's open thread is an unresolved comment
+# from someone without write access, so R2 lists it under not_acted_on, by
+# its own URL and author: the agent resolves the thread once it fixes the
+# write user's point, which would bury the reply unseen.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": [
+    {"id": "T_mixed", "isResolved": false, "path": "src/a.ts", "line": 4, "comments": {"nodes": [
+      {"author": {"login": "owner"}, "body": "Rename this.", "url": "https://x/m1"},
+      {"author": {"login": "visitor"}, "body": "This also breaks on empty input.", "url": "https://x/m2"}]}}]},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": []}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.thread_id == "T_mixed")] | length == 1' \
+  "a write user's thread with a stranger's reply should still be acted on"
+act '[.not_acted_on[] | select(.url == "https://x/m2" and .author == "visitor")] | length == 1' \
+  "a stranger's reply in a write user's open thread should be listed as not acted on (R2)"
