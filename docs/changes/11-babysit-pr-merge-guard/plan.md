@@ -716,6 +716,41 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description: the Risks bullet "Markers in hand-written Markdown" says a misread layout can also leave a real marker uncounted, so the agent sees a comment again (its own question as a request), bounded by its three attempts; the live-run notes name `1b89202`; and the twenty-seventh-review section.
     - Commit: none (the spec change is committed with this plan step)
 
+99. Count a dismissed review with a body until it is answered (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-eighth review's "a write user's approval with a request, dismissed by a later push, should be acted on" and "a stranger's approval with text, dismissed by a later push, should be listed as not acted on (R2)".
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (drop `.state != "DISMISSED"` from the open reviews and the strangers' reviews), `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:135` (`$open_reviews`)
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+; no apostrophe in the jq program
+    - Commits: `test(babysit-pr): reproduce a dismissed approval dropping its request`, `fix(babysit-pr): count a dismissed review until it is answered`
+100. List a stranger's reply in a write user's open thread (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-eighth review's "a stranger's reply in a write user's open thread should be listed as not acted on (R2)".
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (`not_acted_on` gains `{kind: "thread", author, url}` for each stranger's comment after the first in a thread whose first author is trusted), `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:162` (strangers' threads in `not_acted_on`)
+    - Conventions: as step 99
+    - Commits: `test(babysit-pr): reproduce a stranger's thread reply going unlisted`, `fix(babysit-pr): list a stranger's reply in an open thread`
+101. Reopen a thread the agent resolved when someone replies after it (R2, R3).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-eighth review's "a write user's reply in a thread the agent resolved should be acted on" and "a thread resolved after the agent's reply should stay out", plus a thread the owner resolved after the agent's reply, which must stay out. The fake `gh` answers `api user` with `$GH_USER` (default `teammate`), and the review's threads use it as the resolver.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (read `gh api user --jq .login` once; query `resolvedBy { login }`; a thread counts as open when it is unresolved, or resolved by that login with its last comment by another author; the permission check covers those threads' authors), `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:127` (`$threads`)
+    - Conventions: as step 99
+    - Commits: `test(babysit-pr): reproduce a reply in a resolved thread being lost`, `fix(babysit-pr): reopen a thread the agent resolved on a later reply`
+102. Match an answer by the comment's stable id (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-eighth review's "a comment answered before the repository was renamed should stay answered", plus a second input: a review answered before a rename.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (a `key` that keeps the part after `#` when there is one, applied to `$answered` and every URL compared with it), `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:131` (`$answered`)
+    - Conventions: as step 99
+    - Commits: `test(babysit-pr): reproduce a rename bringing answered comments back`, `fix(babysit-pr): match answers by the comment id`
+103. Describe the new rules where the lists are named.
+    - Test first: none: no behavior change, and the usage test from step 94 checks that the usage still ends with the exit codes.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (the header names reopened threads and dismissed reviews in the same 12 lines, or moves `usage()`'s range with it; the fence comment says a marker counts only as the script reads fences, per Concerns), `skills/babysit-pr/SKILL.md` (step 2 names reopened threads)
+    - Commit: `docs(babysit-pr): describe reopened threads and dismissed reviews`
+104. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: delete the stray SHA line at its top; the `trusted-threads.sh` Changes bullet names the step 99 to 102 rules; the Risks bullet's bound reads "once per `/babysit-pr` run, until the agent answers it as needing no change"; the live-run notes list steps 99 to 102's fixes; and the twenty-eighth-review section.
+    - Commit: none
+
+After step 104, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 98, no script changed, so the tests, lints and evals at `3839525` stand.
 
 After step 97, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
