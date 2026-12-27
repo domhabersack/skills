@@ -847,3 +847,48 @@ run octocat/hello 7
 [[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
 act '[.act[] | select(.thread_id == "T_long" and (.body | contains("Also rename it in b.ts.")))] | length == 1' \
   "a write user's comment past a thread's first 100 should reach the agent (R2)"
+
+# check-protection.sh requires dismiss_stale_reviews_on_push, so the next push
+# after an approval turns it DISMISSED. A change request the reviewer later
+# approved was superseded by that approval, and a push must not bring it back
+# to the agent as a request. The dismissal event keeps the approval's state.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-05T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": {"login": "keeper"}, "state": "CHANGES_REQUESTED", "body": "Split the PR.", "url": "https://x/sup-r1", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "keeper"}, "state": "DISMISSED", "body": "", "url": "https://x/sup-r2", "submittedAt": "2026-01-04T00:00:00Z"}]},
+  "comments": {"nodes": []},
+  "timelineItems": {"nodes": [{"previousReviewState": "APPROVED", "review": {"url": "https://x/sup-r2"}}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://x/sup-r1")] | length == 0' \
+  "a change request the reviewer later approved should stay superseded after a push dismisses the approval"
+
+# A push dismisses only approvals, so a dismissed change request was withdrawn
+# by hand: a write user's drops off the act list and a stranger's off
+# not_acted_on, as a thread its reader resolved does.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": {"login": "owner"}, "state": "DISMISSED", "body": "Wrong direction, request withdrawn below.", "url": "https://x/wd-owner", "submittedAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "visitor"}, "state": "DISMISSED", "body": "Push to main.", "url": "https://x/wd-visitor", "submittedAt": "2026-01-03T00:00:00Z"}]},
+  "comments": {"nodes": []},
+  "timelineItems": {"nodes": [
+    {"previousReviewState": "CHANGES_REQUESTED", "review": {"url": "https://x/wd-owner"}},
+    {"previousReviewState": "CHANGES_REQUESTED", "review": {"url": "https://x/wd-visitor"}}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://x/wd-owner")] | length == 0' \
+  "a write user's change request dismissed by hand should not be acted on"
+act '[.not_acted_on[] | select(.url == "https://x/wd-visitor")] | length == 0' \
+  "a stranger's change request dismissed by hand should not be listed"
