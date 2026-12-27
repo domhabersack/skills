@@ -367,6 +367,31 @@ name="a pass of another name the locale sorts as equal"
   [[ $code == 3 ]] || fail "the third failing commit should stop, got $code: $out"
 )
 
+name="a command that leaves a file"
+setup 'echo unit >>"$RAN"; echo report >coverage.txt'
+checks "$(check test pending)"
+run 7
+[[ $code == 4 ]] || fail "should stop waiting, got $code: $out"
+checks "$(check test pass)"
+run 7
+[[ $code == 0 && "$(runs)" == 1 ]] || fail "should resume, got $code after $(runs) runs: $out"
+fix two
+run 7
+[[ $code == 0 && "$(remote)" == "$(git rev-parse HEAD)" ]] || fail "should push the next fix, got $code: $out"
+fix three
+echo new >new-file
+run 7
+[[ $code == 1 && "$out" == *"uncommitted changes"*new-file* && "$out" != *coverage.txt* ]] || fail "should still refuse another new file, got $code: $out"
+
+name="a failing command that leaves a file"
+setup 'echo report >report.txt; tail -n 1 file | grep -qv bad'
+fix bad
+run 7
+[[ $code == 1 && "$out" == *"Nothing was pushed"* ]] || fail "should fail, got $code: $out"
+fix good
+run 7
+[[ $code == 0 ]] || fail "should run on the next fix, got $code: $out"
+
 name="usage"
 setup true
 for args in "" "x" "7 8" "--start"; do
