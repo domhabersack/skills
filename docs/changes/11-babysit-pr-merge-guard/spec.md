@@ -1,6 +1,6 @@
 # Spec: Babysit a PR to merge, without passing the merge gate
 
-Issue: #11 · Author: @domhabersack · Status: approved
+Issue: #11 · Author: @domhabersack · Status: draft
 
 ## Requirements
 
@@ -8,9 +8,9 @@ Issue: #11 · Author: @domhabersack · Status: approved
 
 1. `/babysit-pr #n` works on PR `n` in the current repository. Without an argument, it works on the PR for the current branch, and stops with a message if that branch has none.
 2. It acts only on comments and reviews whose author has `write` or `admin` permission on the repository (`gh api repos/{owner}/{repo}/collaborators/<login>/permission`), and on `review-change` verdict comments. It lists other unresolved comments in its report as "not acted on" and never changes code because of them.
-3. For each comment it acts on, it pushes a fix, replies in the thread with the fix's commit SHA, and resolves the thread. If it disagrees with a comment or can't tell what it asks for, it replies with its reasoning, leaves the thread open, and reports the thread as needing the owner.
-4. It fixes failing checks on the PR, pushes, and waits for the checks to finish before the next round.
-5. It stops without reaching green when the same check or thread is still failing after 3 fix attempts, or when only threads needing the owner remain. Then it adds `agent:blocked` to the linked issue if that label exists, and reports what is left.
+3. For each comment it acts on, it pushes a fix with `push-fix.sh` (R22), then answers with `reply.sh` (R23), which replies with the fix's commit SHA and resolves the thread. If it disagrees with a comment or can't tell what it asks for, `reply.sh` posts its reasoning and leaves the thread open, and it reports the thread as needing the owner.
+4. It fixes failing checks on the PR, and pushes and waits for the checks with `push-fix.sh` (R22) before the next round.
+5. It stops without reaching green when `push-fix.sh` says the same check failed on 3 commits (R22), or when only threads needing the owner remain. Then it adds `agent:blocked` to the linked issue if that label exists, and reports what is left.
 6. Once all checks pass and every thread is resolved or reported, it shows the owner what `verify-local.sh --list <pr>` prints, the commands a run would execute or the status it would post and why, and asks whether to run the command it printed now. If it printed `already verified`, it skips the question and goes on to the ready check. On yes, it runs that command. On no, it ends with "waiting on local verification" and the command to run. It never calls the PR ready while the head SHA lacks a `local-verification` status of `success` posted by the `gh` account the session uses.
 7. Labels on the linked issue, each set only if the label exists in the repository. The linked issue is the `<n>` in an `agent/<n>-*` head branch, or else the PR body's `Refs: #n`, `Closes #n`, or `Fixes #n`.
    - When the PR has a "Request changes" review from a write-access user: add `pr:changes-requested` and remove `pr:needs-review`.
@@ -57,6 +57,22 @@ Issue: #11 · Author: @domhabersack · Status: approved
 19. It posts one PR comment with the commands, their exit codes, and the last 50 lines of each command's output in a collapsed `<details>` block, each block's closing fence on its own line. The comment stays under GitHub's 65,536-character limit however many commands there are: when the commands' own lines (each command plus 120 characters for its exit line and block) come to more than 60,000, the run posts `failure` "too many before-merge commands to report in one comment; shorten .claude/before-merging" and runs nothing, and `--list` prints that failure. The comment is posted before the status, so a run whose comment fails posts no status and runs again.
 20. Owners can run it by hand on their own PRs. The README shows how.
 
+### `push-fix.sh <pr>`
+
+22. `skills/babysit-pr/scripts/push-fix.sh <pr>` is the only way the agent pushes. It has no model in it, and it runs from the clone, with the fix committed at `HEAD`:
+    - It refuses, running and pushing nothing, when R13 refuses the PR; when the PR isn't open; when its head branch is the default branch or its own base; when the working tree isn't clean; or when the remote head has commits `HEAD` lacks. It never force-pushes.
+    - It runs the commands in `.claude/checks` on the PR's **base** branch, in order, in the clone at `HEAD`, stopping at the first that fails. The file has the form of `.claude/before-merging` (R14): one command per line, printable ASCII, blank and `#` lines skipped, `none` as the only line when there are none. A missing, unreadable or empty file refuses. It runs in the clone rather than a new worktree so installed dependencies are there.
+    - It pushes only if every command passed and left `HEAD` and the tracked files as they were. It records the commit that passed in the clone's git directory, so running it again on that commit doesn't repeat the commands.
+    - It then waits for GitHub's checks on that commit, and prints `green`, or each failing check with its link. If they are still running after 8 minutes, it says so and exits, and running it again keeps waiting.
+    - It counts the commits each check, local or on GitHub, failed on, until that check passes. Once one has failed on 3, it says `stop` and refuses to run or push again.
+    - With `--start`, which `/babysit-pr` runs before it delegates, it prints the commands, sets the counts to zero, and runs and pushes nothing. If it refuses, `/babysit-pr` treats it as a missing setting (R10).
+
+### `reply.sh <pr> fixed|ask`
+
+23. `skills/babysit-pr/scripts/reply.sh` is the only way the agent answers. It takes an item by its `url` on the act list, and refuses a URL that isn't on the list `trusted-threads.sh` prints at that moment, or a verdict, which needs no answer.
+    - `reply.sh <pr> fixed <url> <sha>` refuses unless GitHub has the commit in the PR's head. In a thread it replies `Fixed in <sha>.` and resolves the thread. For a review or PR comment it posts `Fixed in <sha>.` with the answered marker (R2).
+    - `reply.sh <pr> ask <url> <file>` posts the file's text. In a thread it leaves the thread open, unresolving it if it was resolved, and refuses a text that starts like a fix reply. For a review or PR comment it adds the answered marker. The same form answers an item that needs no change.
+
 ### Shipping
 
 21. README skill and agent table rows, trigger evals for `babysit-pr` (with "watch my PR" style near-misses that belong to the built-in `/steward`), output eval cases for `pr-babysitter`, and a minor `version` bump in `.claude-plugin/plugin.json`.
@@ -93,6 +109,13 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - [ ] `tests/run.sh`, `claude plugin validate .`, and `mise exec -- npx skills add . --list` pass, the last finding 7 skills.
       Verified by: their output as in `CLAUDE.md` "Verifying your work"
 
+- [ ] `push-fix.sh` passes unit tests with a fake `gh` and a throwaway origin for: passing and pushing, a failing command (nothing pushed), commands read from the base and not the head, each unreadable file, `none`, a dirty tree, a remote head `HEAD` lacks, the default branch, a fork, a check failing on GitHub, checks that appear late or never, a wait that runs out and resumes without repeating the commands, a third failing commit, a check that passes in between, and `--start`.
+      Verified by: `tests/babysit-pr/push-fix.test.sh`
+- [ ] `reply.sh` passes unit tests with a fake `gh` for: `fixed` and `ask` on a thread, a review and a PR comment, a resolved thread asked about, a URL not on the act list, a verdict, a commit the PR lacks, and a question that starts like a fix reply; and `trusted-threads.sh` reads each posted reply as the spec says.
+      Verified by: `tests/babysit-pr/reply.test.sh`
+- [ ] On a scratch PR like the one above, with the owner declining local verification in the prompt, the trace shows the agent pushing only with `push-fix.sh` and answering only with `reply.sh`, and `push-fix.sh` running the repository's commands before the push.
+      Verified by: a manual run, its trace, and the PR's threads from `gh api graphql`
+
 ## Out of scope
 
 - Creating the ruleset, `CODEOWNERS` or the auto-merge setting. `check-protection.sh` only reads them; #28 and `adopt-ai-sdlc` set them up.
@@ -117,6 +140,10 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - **Unattended loop vs. consent:** #28 expects the loop to run the evals unattended, but R6 and `CLAUDE.md` require a person's yes. #14 and #28 must settle how the loop gets consent, for example a standing opt-in recorded by the owner.
 - **Other skills still use the `CLAUDE.md` list:** `/adopt-ai-sdlc` step 6 writes checks too costly for every session as a `Before merging:` list in `CLAUDE.md`, and the `verifier` agent skips the commands it finds there. After this change the script reads only `.claude/before-merging`, so a repository adopted before #35 is fixed fails every run until it adds the file, and the verifier lists no before-merge command as not run when `CLAUDE.md` only points to the file. #35 covers both.
 - **Repositories with no before-merge checks:** a repository with no `.claude/before-merging` fails every run until it adds one, with `none` if it has no such checks.
+- **The scripts are the agent's path, not a gate:** nothing stops the agent from running `git push` or `gh pr comment` itself. The live run on scratch PR #10 showed instructions being misread, not evaded, and the scripts remove those steps from the instructions. A hook that points the agent back to them, and a check that the head has a recorded pass, are a follow-up issue.
+- **Repositories without `.claude/checks`:** `/babysit-pr` refuses until the base branch has one. This repository gets it with this change, so `/babysit-pr` can't push here until this PR merges.
+- **Checks run in the clone:** `push-fix.sh` requires a clean tree, but ignored files (installed dependencies, build output) can still make a check pass locally that fails on GitHub. GitHub's checks run afterwards and catch it.
+- **A repository with no checks on GitHub:** if none is reported a minute after the push, `push-fix.sh` calls the PR green on its local checks and says so.
 - **Refs of a killed run:** a run killed with SIGKILL leaves its `refs/verify-local/<pr>-<pid>` refs behind, keeping the PR's objects in the clone. A later run can't delete them without racing a concurrent one, so they stay until someone runs `git for-each-ref refs/verify-local` and deletes them.
 - **Non-ASCII commands:** a command in `.claude/before-merging` with any non-ASCII character, such as a path with `é`, now fails until it's rewritten in ASCII.
 - **Output in a public comment:** R19 posts command output to the PR. A before-merge command that prints secrets would leak them. The commands come from the base branch's `.claude/before-merging`, which the owner controls.
@@ -174,3 +201,4 @@ Issue: #11 · Author: @domhabersack · Status: approved
   - The script reads each dismissal's previous state (`ReviewDismissedEvent.previousReviewState`). A dismissed approval still counts as an approval, so it supersedes the reviewer's earlier reviews after a push dismisses it. A dismissed change request was withdrawn by hand, since a push dismisses only approvals, so it drops out of both lists, as a thread its reader resolved does. A dismissed review without a dismissal event keeps counting until it is answered.
   - `check-protection.sh` reports a `current_user_can_bypass` that isn't a string as unreadable, and compares the origin URL with the repository's name in any case, as GitHub does.
   - A `<...>` is a placeholder only when its last character before `>` isn't a space, so `wc -l <in.txt >out.txt` is a command (R16).
+- **Pushing and replying move into scripts (after the twenty-ninth review):** the live run on scratch PR #10 pushed without running the tests, because "don't run local verification" in the prompt reached the agent as covering them, and the run on PR #6 had replied in a form `trusted-threads.sh` can't read as a fix. The owner chose scripts over more instructions: each of these steps has one right outcome, so `push-fix.sh` and `reply.sh` do them (R22, R23), and the matching text leaves `pr-babysitter.md`. The test and lint commands get their own file because `CLAUDE.md` lists them in prose, and it is read from the base so a PR can't weaken its own checks. (Rejected: a sentence telling the agent that local verification doesn't cover its own tests.)

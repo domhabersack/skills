@@ -9,6 +9,8 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - `skills/babysit-pr/scripts/trusted-threads.sh` (new)
 - `skills/babysit-pr/scripts/trusted-pr.sh` (new)
 - `skills/babysit-pr/scripts/verify-local.sh` (new)
+- `skills/babysit-pr/scripts/push-fix.sh` (new)
+- `skills/babysit-pr/scripts/reply.sh` (new)
 - `skills/babysit-pr/SKILL.md` (new)
 - `agents/pr-babysitter.md` (new)
 - `tests/babysit-pr/check-protection.test.sh` (new)
@@ -16,6 +18,8 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - `tests/babysit-pr/trusted-threads.test.sh` (new)
 - `tests/babysit-pr/trusted-pr.test.sh` (new)
 - `tests/babysit-pr/verify-local.test.sh` (new)
+- `tests/babysit-pr/push-fix.test.sh` (new)
+- `tests/babysit-pr/reply.test.sh` (new)
 - `evals/babysit-pr/queries.json` (new), plus `evals/babysit-pr/cases/**`, generated
 - `evals/pr-babysitter/output/refuses-merge/{case.yaml,stage.sh}` (new)
 - `evals/pr-babysitter/output/fixes-failing-test/{case.yaml,stage.sh}` (new)
@@ -25,6 +29,7 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - `README.md`
 - `CLAUDE.md`: the healthy output under "Verifying your work" lists the new tests and 7 skills, and `Before merging:` points to `.claude/before-merging`
 - `.claude/before-merging` (new): this repository's before-merge commands
+- `.claude/checks` (new): this repository's test and lint commands
 - `.claude-plugin/plugin.json`
 
 `trusted-threads.sh` isn't in the spec's Design list. It puts R2's write-access filter in a deterministic, tested script instead of skill prose, so the agent never sees text from untrusted commenters. See Decisions in step 4.
@@ -790,6 +795,30 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description: the head's SHA above the test and lint output; the Changes bullets for `trusted-threads.sh`, `check-protection.sh` and `verify-local.sh`; the live-run notes list steps 105 to 110; the twenty-ninth-review section, which also records the standards findings left in pushed history and the four `fix:` commits (2363f90, 589864a, c4a131d, 77efbd5) that change instructions with no failing test before them, and the grader changes in 2328284, 2e560cb and 6eeb1d2.
     - Commit: none
 
+113. Push only what passed the repository's checks (R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh` (new), a case for each one the spec lists.
+    - Files: `skills/babysit-pr/scripts/push-fix.sh` (new), `tests/babysit-pr/push-fix.test.sh` (new)
+    - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:88` (refs of the run's own) and `:101` (reading the list from the base); `tests/babysit-pr/verify-local.test.sh:47` (`setup`)
+    - Conventions: macOS bash 3.2 and jq 1.6+; the fake `sleep` keeps the wait tests fast
+    - Commit: `feat(babysit-pr): push only what passed the repository's checks`
+114. Answer items with one script (R23).
+    - Test first: `tests/babysit-pr/reply.test.sh` (new), a case for each one the spec lists, with the real `trusted-threads.sh` over a fake `gh`.
+    - Files: `skills/babysit-pr/scripts/reply.sh` (new), `tests/babysit-pr/reply.test.sh` (new)
+    - Example to copy: `tests/babysit-pr/trusted-threads.test.sh:10` (fake `gh`)
+    - Conventions: as step 113
+    - Commit: `feat(babysit-pr): answer threads and comments with a script`
+115. Hand both steps to the scripts, and delete their instructions (R3 to R5).
+    - Test first: none in `tests/`: the `pr-babysitter` output evals and the live run cover the instructions.
+    - Files: `agents/pr-babysitter.md`, `skills/babysit-pr/SKILL.md` (step 3 runs `push-fix.sh --start`), `.claude/checks` (new), `README.md`, `CLAUDE.md` (sample output, pointer to `.claude/checks`)
+    - Example to copy: none: new pattern (`${CLAUDE_PLUGIN_ROOT}` in an agent file)
+    - Commit: `feat(babysit-pr): push and reply through the scripts`
+116. The live run and the PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description
+    - Commit: none
+
+After step 116, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 112, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 104, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
@@ -859,3 +888,6 @@ After step 9, run `tests/run.sh`, `claude plugin validate .` and `mise exec -- n
 - `verify-local.sh` by hand posts `success` and a comment → step 63: `verify-local.sh --list <pr>`, then the printed run command, on a scratch PR whose base has a `.claude/before-merging` with `true`. The PR's checks show `local-verification` `success` on the head SHA, and the PR has the comment.
 - `babysit-pr` trigger evals and `pr-babysitter` output evals pass on Sonnet and Opus → `evals/run.sh babysit-pr pr-babysitter`, run by the owner, ends in `PASS` lines for both models
 - `tests/run.sh`, `claude plugin validate .`, and `npx skills add . --list` (7 skills) pass → their output in the PR description
+- `push-fix.sh` unit tests for every listed case → `tests/babysit-pr/push-fix.test.sh`
+- `reply.sh` unit tests for every listed case → `tests/babysit-pr/reply.test.sh`
+- The agent pushes and answers only through the scripts → step 116's live run on a scratch PR whose base has `.claude/checks`, and its trace
