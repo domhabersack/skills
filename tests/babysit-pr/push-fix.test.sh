@@ -392,6 +392,22 @@ fix good
 run 7
 [[ $code == 0 ]] || fail "should run on the next fix, got $code: $out"
 
+name="a quick check reported before the rest"
+setup true
+checks "$(check dco pass)" "$(check dco pass)" "$(check dco pass),$(check test pending)" "$(check dco pass),$(check test fail)"
+run 7
+[[ $code == 1 && "$out" == *"ci/test"* ]] || fail "should wait for the checks reported later, got $code: $out"
+
+# Bash counts SECONDS on from the value it is given.
+name="commands that used up the time"
+setup 'echo unit >>"$RAN"'
+code=0
+out="$(SECONDS=500 "$script" 7 2>&1)" || code=$?
+[[ $code == 4 && "$out" == *"Run this again"* && "$(cat "$CHECKS/calls")" == 0 ]] || fail "should not start the wait, got $code: $out"
+[[ "$(remote)" == "$(git rev-parse HEAD)" ]] || fail "should have pushed"
+run 7
+[[ $code == 0 && "$(runs)" == 1 ]] || fail "should wait on the next run, got $code after $(runs) runs: $out"
+
 name="usage"
 setup true
 for args in "" "x" "7 8" "--start"; do
