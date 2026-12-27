@@ -527,6 +527,15 @@ clone remote set-url origin https://octocat:ghp_secret@gitlab.example/octocat/he
 run
 [[ $code == 1 && "$out" != *ghp_secret* && "$out" == *gitlab.example* ]] || fail "should refuse without the token, got $code: $out"
 
+name="a password with an @ or a slash in the origin URL"
+for password in pa@ss_secret pa/ss_secret pa/s@s_secret; do
+  protected
+  clone remote set-url origin "https://octocat:$password@gitlab.example/octocat/hello.git"
+  run
+  [[ $code == 1 && "$out" != *ss_secret* && "$out" != *s_secret* && "$out" != *octocat:* && "$out" == *gitlab.example* ]] ||
+    fail "should refuse without $password, got $code: $out"
+done
+
 name="gh auth status failing"
 protected
 touch "$FIX/auth-status.fail"
