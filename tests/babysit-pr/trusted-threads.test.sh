@@ -11,13 +11,15 @@ mkdir "$dir/bin"
 cat >"$dir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 # Fake gh: `api graphql` prints $GRAPHQL, or $GRAPHQL2 when asked for the page
-# after cursor c1; `api repos/<o>/<r>/collaborators/<login>/permission` prints
+# after cursor c1, or $GRAPHQL_THREAD when asked for a thread's next comments; `api repos/<o>/<r>/collaborators/<login>/permission` prints
 # the login's permission from $PERMS ("login permission" lines), fails like
 # GitHub's 404 for a non-collaborator, and like a rate limit for $RATE_LIMITED;
 # `api user` prints $GH_USER, the session's login (teammate by default).
 [[ -n "${GH_FAIL:-}" ]] && { echo "gh: HTTP 502" >&2; exit 1; }
 if [[ "$1 $2" == "api graphql" ]]; then
-  if [[ " $* " == *" after=c1 "* ]]; then cat "$GRAPHQL2"; else cat "$GRAPHQL"; fi
+  if [[ " $* " == *" id="* ]]; then cat "$GRAPHQL_THREAD"
+  elif [[ " $* " == *" after=c1 "* ]]; then cat "$GRAPHQL2"
+  else cat "$GRAPHQL"; fi
 elif [[ "$1 $2" == "api user" ]]; then
   echo "${GH_USER:-teammate}"
 elif [[ "$1" == api && "$2" =~ ^repos/[^/]+/[^/]+/collaborators/([^/]+)/permission$ ]]; then
@@ -32,7 +34,7 @@ else
 fi
 GH
 chmod +x "$dir/bin/gh"
-export PATH="$dir/bin:$PATH" GRAPHQL="$dir/graphql.json" GRAPHQL2="$dir/graphql2.json" PERMS="$dir/perms"
+export PATH="$dir/bin:$PATH" GRAPHQL="$dir/graphql.json" GRAPHQL2="$dir/graphql2.json" GRAPHQL_THREAD="$dir/graphql-thread.json" PERMS="$dir/perms"
 
 fail() { echo "  $1" >&2; exit 1; }
 
@@ -829,3 +831,19 @@ act '[.act[] | select(.thread_id == "T_asked")] | length == 1' \
   "a reopened thread the agent answered with a question should stay on the act list (R3)"
 act '[.act[] | select(.thread_id == "T_refixed")] | length == 0' \
   "a reopened thread the agent fixed again should stay out"
+
+# A thread's comments come 100 to a page. A write user's request past the
+# first 100, after a stranger's 99 replies, must still reach the agent.
+jq -n '{data: {repository: {pullRequest: {headRefOid: "abc123",
+  commits: {nodes: [{commit: {committedDate: "2026-01-02T00:00:00Z"}}]},
+  reviewThreads: {nodes: [{id: "T_long", isResolved: false, path: "a", line: 1,
+    comments: {pageInfo: {hasNextPage: true, endCursor: "tc1"},
+      nodes: ([{author: {login: "owner"}, body: "Rename this.", url: "https://x/l0"}]
+        + [range(1; 100) | {author: {login: "visitor"}, body: ".", url: "https://x/l\(.)"}])}}]},
+  reviews: {nodes: []}, comments: {nodes: []}}}}}' >"$GRAPHQL"
+jq -n '{data: {node: {comments: {pageInfo: {hasNextPage: false, endCursor: null},
+  nodes: [{author: {login: "owner"}, body: "Also rename it in b.ts.", url: "https://x/l100"}]}}}}' >"$GRAPHQL_THREAD"
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.thread_id == "T_long" and (.body | contains("Also rename it in b.ts.")))] | length == 1' \
+  "a write user's comment past a thread's first 100 should reach the agent (R2)"
