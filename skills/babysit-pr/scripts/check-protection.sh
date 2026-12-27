@@ -87,7 +87,7 @@ jq -e 'any(.[]; .type == "deletion")' >/dev/null <<<"$rules" ||
 # Every ruleset that supplies one of those rules must bind the account.
 for id in $(jq -r '[.[] | select(.type == "pull_request" or .type == "non_fast_forward" or .type == "deletion") | .ruleset_id] | unique | .[]' <<<"$rules"); do
   [[ "$id" =~ ^[0-9]+$ ]] || refuse_unread "the rules on $branch"
-  bypass="$(api "ruleset $id" "repos/$repo/rulesets/$id" | jq -r '.current_user_can_bypass // empty')"
+  bypass="$(api "ruleset $id" "repos/$repo/rulesets/$id" | jq -r '.current_user_can_bypass | strings')"
   case "$bypass" in
     never) ;;
     "") refuse_unread "whether @$login can bypass ruleset $id" ;;
