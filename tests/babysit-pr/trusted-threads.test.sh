@@ -368,9 +368,10 @@ act '[.act[] | select(.kind == "comment" and .url == "https://x/ask")] | length 
 # Every kind of comment, from a write user and from a stranger. Each row is a
 # body, where teammate's copy must land, and where visitor's must land, as
 # "<list> <kind>" or "none". A comment is classified by its last non-blank
-# line only, and a marker counts only where it ends that line and the line
-# isn't indented, since an indented line is quoted code. A stranger's comment
-# is always listed, whatever it looks like.
+# line: a marker counts when that line is the marker alone after up to three
+# spaces, or an agent's one-line "Fixed in <sha>." answer, and no fence above
+# it is still open. A stranger's comment is always listed, whatever it looks
+# like.
 tally='<!-- review-change: {"sha": "abc123", "verdict": "changes-requested"} -->'
 table="$(jq -n --arg tally "$tally" --arg long "$(printf '%65536s' '')x" '[
   ["plain",        "Please rename it.",                                        "act comment", "not comment"],
@@ -389,7 +390,11 @@ table="$(jq -n --arg tally "$tally" --arg long "$(printf '%65536s' '')x" '[
   ["indented-tally", "The old parser read this line:\n\n    \($tally)",         "act comment", "not comment"],
   ["fixed",        "Please fix the typo.",                                     "none",        "not comment"],
   ["inline-answer", "Fixed in 1234567. <!-- babysit-pr: answered https://x/AUTHOR-fixed -->", "none", "not comment"],
-  ["quote-tally",  "The old review said:\n\n> \($tally)",                     "act comment", "not comment"]
+  ["quote-tally",  "The old review said:\n\n> \($tally)",                     "act comment", "not comment"],
+  ["target3",      "Please add a changelog entry.",                            "none",        "not comment"],
+  ["three-space-answer", "Done.\n\n   <!-- babysit-pr: answered https://x/AUTHOR-target3 -->", "none", "not comment"],
+  ["tab-tally",    "The old parser read this line:\n\n\t\($tally)",          "act comment", "not comment"],
+  ["spaced-quote-tally", "The old review said:\n\n  > \($tally)",            "act comment", "not comment"]
 ]')"
 jq -n --argjson rows "$table" '{data: {repository: {pullRequest: {
   headRefOid: "abc123",
@@ -494,3 +499,62 @@ act '[.act[] | select(.url == "https://x/ask")] | length == 0' \
   "an answer whose marker line is indented two spaces should answer the comment"
 act '[.act[] | select(.url == "https://x/fixed")] | length == 0' \
   "the agent's answer with a two-space indent should not come back as a request"
+
+# A quote is a quote wherever Markdown starts one: after a list item's marker,
+# or as a lazy continuation line under a ">" line. A write user's reply ending
+# in a quoted answer or tally there is an ordinary comment, like one ending in
+# a "> " line: it is acted on, answers nothing, and replaces no verdict.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "## Review\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/verdict", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Please rename the helper.", "url": "https://x/ask", "createdAt": "2026-01-03T01:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Please add a test.", "url": "https://x/ask2", "createdAt": "2026-01-03T02:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Two problems with the last round:\n\n- > Fixed in 1234567. <!-- babysit-pr: answered https://x/ask -->", "url": "https://x/list-answer", "createdAt": "2026-01-04T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "> The bot said\nFixed in 1234567. <!-- babysit-pr: answered https://x/ask2 -->", "url": "https://x/lazy-answer", "createdAt": "2026-01-04T01:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Still open from the old review:\n\n- > <!-- review-change: {\"sha\": \"old999\", \"verdict\": \"approved\"} -->", "url": "https://x/list-tally", "createdAt": "2026-01-05T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/list-answer")] | length == 1' \
+  "a write user's reply ending in an answer quoted in a list item should be acted on"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/ask")] | length == 1' \
+  "an answer quoted in a list item should not answer the comment it names"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/ask2")] | length == 1' \
+  "an answer on a quote's lazy continuation line should not answer the comment it names"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/list-tally")] | length == 1' \
+  "a write user's reply ending in a tally quoted in a list item should be acted on"
+act '[.act[] | select(.kind == "verdict" and .url == "https://x/verdict")] | length == 1' \
+  "a tally quoted in a list item should not replace the head's changes-requested verdict"
+
+# A fence that is never closed runs to the end of the comment, as GitHub shows
+# it, so a marker on its last line is code: a write user's reply pasting an
+# answer or a tally into an unclosed fence is an ordinary comment.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "## Review\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/verdict", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Please rename the helper.", "url": "https://x/ask", "createdAt": "2026-01-03T01:00:00Z"},
+    {"author": {"login": "owner"}, "body": "That answer is wrong, it renamed the test:\n\n```\nFixed in 1234567.\n\n<!-- babysit-pr: answered https://x/ask -->", "url": "https://x/fence-answer", "createdAt": "2026-01-04T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Please also fix what this review found:\n\n~~~\n<!-- review-change: {\"sha\": \"old999\", \"verdict\": \"approved\"} -->", "url": "https://x/fence-tally", "createdAt": "2026-01-05T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/fence-answer")] | length == 1' \
+  "a write user's reply ending in an answer inside an unclosed fence should be acted on"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/ask")] | length == 1' \
+  "an answer inside an unclosed fence should not answer the comment it names"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/fence-tally")] | length == 1' \
+  "a write user's reply ending in a tally inside an unclosed fence should be acted on"
+act '[.act[] | select(.kind == "verdict" and .url == "https://x/verdict")] | length == 1' \
+  "a tally inside an unclosed fence should not replace the head's changes-requested verdict"
