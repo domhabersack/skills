@@ -43,13 +43,13 @@ graphql 'query($owner: String!, $name: String!, $number: Int!) {
 # The session's login, which resolves a thread after its fix reply.
 me="$(gh api user --jq .login)"
 
-# paginate <connection> <node fields>: every node of the PR's connection, as
-# one JSON array, following endCursor until the last page.
+# paginate <connection> <node fields> [<arguments>]: every node of the PR's
+# connection, as one JSON array, following endCursor until the last page.
 paginate() {
   local query after="" page="$tmp/page.json" next
   query='query($owner: String!, $name: String!, $number: Int!, $after: String) {
     repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-      '"$1"'(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { '"$2"' } }
+      '"$1"'(first: 100, after: $after'"${3:+, $3}"') { pageInfo { hasNextPage endCursor } nodes { '"$2"' } }
     } } }'
   : >"$tmp/$1.jsonl"
   while :; do
@@ -91,6 +91,7 @@ while read -r id after; do
 done < <(jq -r '.[] | select(.comments.pageInfo.hasNextPage == true) | "\(.id) \(.comments.pageInfo.endCursor)"' "$tmp/reviewThreads.json")
 paginate reviews 'author { login } state body url submittedAt'
 paginate comments 'author { login } body url createdAt'
+paginate timelineItems '... on ReviewDismissedEvent { previousReviewState review { url } }' 'itemTypes: [REVIEW_DISMISSED_EVENT]'
 
 # Every login that wrote something, and whether it may be trusted. A 404 means
 # the user isn't a collaborator; any other failure stops the script, so a rate
@@ -113,7 +114,8 @@ done < <(jq -rn --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/revi
   | map(select(. != null)) | unique | .[]')
 
 jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.json" \
-  --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
+  --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" \
+  --slurpfile d "$tmp/timelineItems.json" '
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
   # GitHub leaves a thread resolved when someone replies in it, so a thread
   # this account resolved stays closed only while the last write user to
@@ -169,14 +171,21 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
   | [$comments[] | select((.author.login | ok) and .marker == "answer")
       | .body | tail_marker | capture("<!-- babysit-pr: answered (?<u>[^>]*?) -->").u | splits("\\s+") | select(. != "") | key] as $answered
   | def unanswered: .url | key | IN($answered[]) | not;
+  # A dismissed review keeps the state its dismissal event names. A push
+  # dismisses only approvals, which still count as approvals; a dismissed
+  # change request was withdrawn by hand.
+  ([$d[0][] | select(.review.url != null) | {key: (.review.url | key), value: .previousReviewState}]
+      | from_entries) as $was
+  | [$r[0][] | (if .state == "DISMISSED" then $was[.url | key] else null end) as $w
+      | .approval = (.state == "APPROVED" or $w == "APPROVED") | .withdrawn = ($w == "CHANGES_REQUESTED")] as $reviews
   # Each reviewer'"'"'s latest approval supersedes their earlier reviews. A review
   # with a body counts whatever its state: a push dismisses stale approvals,
   # including one that asks for something nobody has answered.
-  ([$r[0][] | select(.state == "APPROVED" and .author != null)] | group_by(.author.login)
+  | ([$reviews[] | select(.approval and .author != null)] | group_by(.author.login)
       | map({key: .[0].author.login, value: (map(.submittedAt) | max)}) | from_entries) as $approved_at
-  | [$r[0][] | select((.body // "") != "")
+  | [$reviews[] | select((.body // "") != "" and (.withdrawn | not))
       | select((.author.login | ok) and unanswered
-      and (.state == "APPROVED" or .submittedAt > ($approved_at[.author.login] // "")))] as $open_reviews
+      and (.approval or .submittedAt > ($approved_at[.author.login] // "")))] as $open_reviews
   # Write users whose latest approving, requesting, or dismissed review requests changes.
   | [$r[0][] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
     | group_by(.author.login) | map(max_by(.submittedAt)) | map(select(.state == "CHANGES_REQUESTED" and (.author.login | ok))) as $requests
@@ -210,7 +219,7 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
         + [$t[0][] | select(.isResolved and .resolvedBy.login == $me and fixed_by_me)
             | .comments.nodes as $n | ([range($n | length) | select($n[.].author.login | ok)] | last) as $i
             | $n[$i + 1:][] | {kind: "thread", author: .author.login, url}]
-        + [$r[0][] | select((.author.login | ok | not) and unanswered
+        + [$reviews[] | select((.author.login | ok | not) and unanswered and (.withdrawn | not)
             and (.state == "CHANGES_REQUESTED" or (.body // "") != ""))
             | {kind: "review", author: .author.login, url}]
         + [$comments[] | select((.author.login | ok | not) and unanswered and .marker != "verdict")
