@@ -388,7 +388,8 @@ table="$(jq -n --arg tally "$tally" --arg long "$(printf '%65536s' '')x" '[
   ["indented-answer", "Quoting the old reply:\n\n    <!-- babysit-pr: answered https://x/AUTHOR-quoted -->", "act comment", "not comment"],
   ["indented-tally", "The old parser read this line:\n\n    \($tally)",         "act comment", "not comment"],
   ["fixed",        "Please fix the typo.",                                     "none",        "not comment"],
-  ["inline-answer", "Fixed in 1234567. <!-- babysit-pr: answered https://x/AUTHOR-fixed -->", "none", "not comment"]
+  ["inline-answer", "Fixed in 1234567. <!-- babysit-pr: answered https://x/AUTHOR-fixed -->", "none", "not comment"],
+  ["quote-tally",  "The old review said:\n\n> \($tally)",                     "act comment", "not comment"]
 ]')"
 jq -n --argjson rows "$table" '{data: {repository: {pullRequest: {
   headRefOid: "abc123",
@@ -445,3 +446,51 @@ run octocat/hello 7
 [[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
 act '[.not_acted_on[] | select(.url == "https://x/stranger")] | length == 0' \
   "a stranger's comment ending in a tally should drop out once a write user answers it"
+
+# A line starting with ">" is a Markdown quote, like an indented one, so a
+# write user's reply that ends by quoting an answer or a tally is an ordinary
+# comment: it stays on the act list, answers nothing, and replaces no verdict.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "teammate"}, "body": "## Review\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/verdict", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Please rename the helper.", "url": "https://x/ask", "createdAt": "2026-01-03T01:00:00Z"},
+    {"author": {"login": "owner"}, "body": "That rename is wrong, use fooBar.\n\n> Fixed in 1234567. <!-- babysit-pr: answered https://x/ask -->", "url": "https://x/quote-answer", "createdAt": "2026-01-04T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Please also fix what the old review found.\n\n> <!-- review-change: {\"sha\": \"old999\", \"verdict\": \"approved\"} -->", "url": "https://x/quote-tally", "createdAt": "2026-01-05T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/quote-answer")] | length == 1' \
+  "a write user's reply ending in a quoted answer should be acted on"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/ask")] | length == 1' \
+  "a quoted answer should not answer the comment it names"
+act '[.act[] | select(.kind == "comment" and .url == "https://x/quote-tally")] | length == 1' \
+  "a write user's reply ending in a quoted tally should be acted on"
+act '[.act[] | select(.kind == "verdict" and .url == "https://x/verdict")] | length == 1' \
+  "a quoted tally should not replace the head's changes-requested verdict"
+
+# Markdown shows a line as code only from four spaces of indentation, so an
+# answer whose marker line is indented one to three spaces still ends in its
+# marker: it answers the comment and doesn't come back as a request.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "owner"}, "body": "Please rename the helper.", "url": "https://x/ask", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "teammate"}, "body": "Fixed in 1234567.\n\n  <!-- babysit-pr: answered https://x/ask -->", "url": "https://x/fixed", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://x/ask")] | length == 0' \
+  "an answer whose marker line is indented two spaces should answer the comment"
+act '[.act[] | select(.url == "https://x/fixed")] | length == 0' \
+  "the agent's answer with a two-space indent should not come back as a request"
