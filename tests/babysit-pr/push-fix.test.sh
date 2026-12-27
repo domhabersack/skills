@@ -408,6 +408,13 @@ out="$(SECONDS=500 "$script" 7 2>&1)" || code=$?
 run 7
 [[ $code == 0 && "$(runs)" == 1 ]] || fail "should wait on the next run, got $code after $(runs) runs: $out"
 
+name="a file left behind by another PR's run"
+setup 'echo report >coverage.txt'
+run 7
+fix two
+run 8
+[[ $code == 0 ]] || fail "should run in the same clone, got $code: $out"
+
 name="usage"
 setup true
 for args in "" "x" "7 8" "--start"; do
