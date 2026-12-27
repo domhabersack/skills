@@ -744,6 +744,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: no behavior change, and the usage test from step 94 checks that the usage still ends with the exit codes.
     - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (the header names reopened threads and dismissed reviews in the same 12 lines, or moves `usage()`'s range with it; the fence comment says a marker counts only as the script reads fences, per Concerns), `skills/babysit-pr/SKILL.md` (step 2 names reopened threads)
     - Commit: `docs(babysit-pr): describe reopened threads and dismissed reviews`
+    - As built: the header grew to 13 lines, so `usage()` prints lines 2 to 20; the usage test from step 94 passes.
 104. The PR description.
     - Test first: none: no behavior change.
     - Files: the PR description: delete the stray SHA line at its top; the `trusted-threads.sh` Changes bullet names the step 99 to 102 rules; the Risks bullet's bound reads "once per `/babysit-pr` run, until the agent answers it as needing no change"; the live-run notes list steps 99 to 102's fixes; and the twenty-eighth-review section.

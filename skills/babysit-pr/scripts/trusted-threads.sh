@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Lists what /babysit-pr may act on in a pull request, from users with write,
-# maintain, or admin permission: unresolved review threads; reviews and PR
-# comments that no write user has answered (with a comment whose last line is
-# `<!-- babysit-pr: answered <url> -->`, or the one-line `Fixed in <sha>.` form
-# of it at the top or after a blank line, outside any open code fence); change
-# requests with no body made since the last push; and the latest review-change
-# verdict if it requested changes on the current head. A reviewer's approval
-# supersedes their earlier reviews. Open threads, and unanswered reviews and
-# comments, from everyone else go under not_acted_on with their URL and author
-# only, so text from untrusted users never reaches the agent. changes_requested
-# says whether a write user's latest review still requests changes, for the
-# pr:changes-requested label.
+# maintain, or admin permission: unresolved review threads, and threads this
+# gh account resolved that someone replied in since; reviews of any state and
+# PR comments that no write user has answered (with a comment whose last line
+# is `<!-- babysit-pr: answered <url> -->`, or the one-line `Fixed in <sha>.`
+# form of it at the top or after a blank line, outside any open code fence);
+# change requests with no body made since the last push; and the latest
+# review-change verdict if it requested changes on the current head. A
+# reviewer's approval supersedes their earlier reviews. Everyone else's open
+# threads, thread replies, and unanswered reviews and comments go under
+# not_acted_on with their URL and author only, so text from untrusted users
+# never reaches the agent. changes_requested says whether a write user's
+# latest review still requests changes, for the pr:changes-requested label.
 #
 # Usage: trusted-threads.sh <owner/repo> <pr>
 # Prints: {"act": [{kind, thread_id?, path?, line?, author, body, url}],
@@ -20,7 +21,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,19s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,20s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
@@ -102,8 +103,10 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
   # review-change writes its tally and the agent its answered marker. A comment
   # that only mentions either is an ordinary comment. The comment verify-local.sh
   # posts is mostly command output, so one from a write user is never a marker.
-  # A marker counts only in two forms, never as part of what Markdown would
-  # render: its line is the marker alone after up to three spaces, or, for an
+  # A marker counts only in two forms, and never inside a fence as this pass
+  # reads fences, which is line by line rather than as Markdown does, so a
+  # layout it misreads can go either way (spec Concerns): its line is the
+  # marker alone after up to three spaces, or, for an
   # answer, the agent one-line "Fixed in <sha>." form at the top of the comment
   # or after a blank line. A fence opened above it and never closed makes it
   # code. One pass over the lines, so a long comment costs no more than reading it.
