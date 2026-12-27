@@ -431,6 +431,17 @@ for url in git@github.com:octocat/hello.git ssh://git@github.com/octocat/hello.g
   [[ $code == 0 ]] || fail "should pass, got $code: $out"
 done
 
+# GitHub matches owner and repository names in any case, so a clone made
+# with another case pushes to the same repository.
+for url in https://github.com/OctoCat/Hello.git git@github.com:OCTOCAT/hello.git; do
+  name="an origin ($url) that spells the repository in another case"
+  protected
+  clone remote set-url origin "$url"
+  export SSH_LOGIN=agent-bot
+  run
+  [[ $code == 0 ]] || fail "should pass, got $code: $out"
+done
+
 name="an origin on another host"
 protected
 clone remote set-url origin https://gitlab.com/octocat/hello.git
