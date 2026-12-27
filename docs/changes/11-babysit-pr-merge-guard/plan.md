@@ -620,6 +620,19 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description: AC5, AC7 and AC8 each say which commits since their run touch what it used and which part still holds; the `verify-local.sh` Changes bullet says "at least four" and the cut to a third of the share; "Noticed, not changed" lists `2671bf5`'s separate "As built" note as accepted, at the owner's choice; the twentieth-review section.
     - Commit: none
 
+81. Classify each PR comment once, by its last line (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh` "every kind of comment", one table of bodies, each posted once by `teammate` (write) and once by `visitor` (read), with the list and kind each must land in: a plain request; one that mentions a tally mid-body; one ending in a tally; one ending in an answered marker; one that quotes an answered marker mid-body, with the URL it names still open; a `## Local verification of` comment; one that ends in a tally; an empty body; a body of 65,536 spaces then `x`. A stranger's row is always under `not_acted_on` (as `verdict` when its last line is a tally, else `comment`). The script finishes the table in under 5 seconds and exits 0. This includes the twenty-first review's three Tests to add.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`, this plan (step 3's definition of an answer)
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:92` (`last_line`, which becomes `[split("\n")[] | select(test("\\S"))] | last // ""`) and `:90` (`ok`); one `marker` filter gives each comment its kind (`verdict`, `answer`, `local`, `none`), and `$answered`, `$open_comments`, `$verdicts` and the strangers' list select on it
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+
+    - Commits: `test(babysit-pr): cover every kind of pr comment in one table`, `fix(babysit-pr): classify each pr comment once by its last line`
+82. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: AC2, AC5, AC6 and AC7 each list every commit since their run that touches what it used (AC5 and AC2 the `check-protection.sh` commits, AC6 the `trusted-threads.sh` ones, all of them `e4c42a4` and this round's) and say which part still holds; the twenty-first-review section.
+    - Commit: none
+
+After step 82, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 80, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 76, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
