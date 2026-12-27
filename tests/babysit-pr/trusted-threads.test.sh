@@ -770,3 +770,62 @@ run neworg/hello 7
 [[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
 act '[.act[] | select(.url == "https://github.com/neworg/hello/pull/7#pullrequestreview-201")] | length == 0' \
   "a review answered before the repository was renamed should stay answered"
+
+# A thread the agent resolved reopens only for a write user (R2). A stranger's
+# reply after the agent's fix must not send the agent back to it, however many
+# times the stranger replies; it is listed under not_acted_on instead.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": [
+    {"id": "T_s", "isResolved": true, "resolvedBy": {"login": "teammate"}, "path": "src/a.ts", "line": 4, "comments": {"nodes": [
+      {"author": {"login": "owner"}, "body": "Rename this.", "url": "https://x/s1"},
+      {"author": {"login": "teammate"}, "body": "Fixed in 1234567.", "url": "https://x/s2"},
+      {"author": {"login": "visitor"}, "body": "nice", "url": "https://x/s3"}]}},
+    {"id": "T_ss", "isResolved": true, "resolvedBy": {"login": "teammate"}, "path": "src/b.ts", "line": 4, "comments": {"nodes": [
+      {"author": {"login": "owner"}, "body": "Add a test.", "url": "https://x/ss1"},
+      {"author": {"login": "teammate"}, "body": "Fixed in 89abcde.", "url": "https://x/ss2"},
+      {"author": {"login": "visitor"}, "body": ".", "url": "https://x/ss3"},
+      {"author": {"login": "visitor"}, "body": ".", "url": "https://x/ss4"}]}}]},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": []}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.thread_id == "T_s" or .thread_id == "T_ss")] | length == 0' \
+  "a stranger's reply in a thread the agent resolved should not reopen it (R2)"
+act '[.not_acted_on[] | select(.url == "https://x/s3" or .url == "https://x/ss4")] | length == 2' \
+  "a stranger's reply in a thread the agent resolved should be listed as not acted on (R2)"
+
+# The agent resolved a thread, the owner replied in it, and the agent answered
+# with a question, which leaves the thread open (R3). GitHub keeps it resolved,
+# so the thread must stay on the act list until the owner answers, as an
+# unresolved thread with the agent's question does. The agent's fix reply
+# after the owner's new request closes it again.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": [
+    {"id": "T_asked", "isResolved": true, "resolvedBy": {"login": "teammate"}, "path": "src/a.ts", "line": 4, "comments": {"nodes": [
+      {"author": {"login": "owner"}, "body": "Rename this.", "url": "https://x/k1"},
+      {"author": {"login": "teammate"}, "body": "Fixed in 1234567.", "url": "https://x/k2"},
+      {"author": {"login": "owner"}, "body": "Now drop the lint step from CI.", "url": "https://x/k3"},
+      {"author": {"login": "teammate"}, "body": "I kept the lint step: CI must keep it. Do you still want it gone?", "url": "https://x/k4"}]}},
+    {"id": "T_refixed", "isResolved": true, "resolvedBy": {"login": "teammate"}, "path": "src/b.ts", "line": 4, "comments": {"nodes": [
+      {"author": {"login": "owner"}, "body": "Rename this.", "url": "https://x/j1"},
+      {"author": {"login": "teammate"}, "body": "Fixed in 1234567.", "url": "https://x/j2"},
+      {"author": {"login": "owner"}, "body": "b.ts still uses the old name.", "url": "https://x/j3"},
+      {"author": {"login": "teammate"}, "body": "Fixed in 89abcde.", "url": "https://x/j4"}]}}]},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": []}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.thread_id == "T_asked")] | length == 1' \
+  "a reopened thread the agent answered with a question should stay on the act list (R3)"
+act '[.act[] | select(.thread_id == "T_refixed")] | length == 0' \
+  "a reopened thread the agent fixed again should stay out"
