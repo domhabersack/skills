@@ -60,6 +60,15 @@ These settings don't cover everything. Once you approve a PR's current head, Git
 
 Run `skills/babysit-pr/scripts/check-protection.sh <owner/repo> <branch>` from a clone to see what's missing. Rulesets on private repositories need GitHub Pro, Team or Enterprise. `/babysit-pr` also refuses PRs from forks and from authors without write access before the agent checks out their code.
 
+The agent pushes only through `skills/babysit-pr/scripts/push-fix.sh`, which runs the repository's tests and lint first and pushes nothing if one fails. List those commands in `.claude/checks`, one per line:
+
+```text
+npm test
+npm run lint
+```
+
+It is read from the PR's base branch, so a PR can't weaken its own checks, and has the same form as `.claude/before-merging` below, with `none` if there are no commands. `/babysit-pr` stops if the file is missing. The commands run in the clone, where the dependencies are installed. A check that fails on three commits stops the agent.
+
 Some checks must pass before a merge but are too costly for CI, such as model-graded evals. List them in `.claude/before-merging`, one command per line, with no Markdown:
 
 ```text

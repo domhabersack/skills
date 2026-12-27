@@ -22,13 +22,15 @@ This repo is both a skills.sh source and a Claude Code plugin marketplace (singl
 
 ## Verifying your work
 
-Run the tests and both lint commands before calling a change done, and show their output. A healthy run ends like this:
+Run the tests and both lint commands before calling a change done, and show their output. They are also the lines of `.claude/checks`, which `skills/babysit-pr/scripts/push-fix.sh` runs before the agent pushes; keep the two in step. A healthy run ends like this:
 
 ```
 $ tests/run.sh
 PASS tests/adopt-ai-sdlc/labels.test.sh
 PASS tests/babysit-pr/check-protection.test.sh
 PASS tests/babysit-pr/pr-labels.test.sh
+PASS tests/babysit-pr/push-fix.test.sh
+PASS tests/babysit-pr/reply.test.sh
 PASS tests/babysit-pr/trusted-pr.test.sh
 PASS tests/babysit-pr/trusted-threads.test.sh
 PASS tests/babysit-pr/verify-local.test.sh

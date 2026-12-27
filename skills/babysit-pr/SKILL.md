@@ -32,7 +32,9 @@ If `act` is empty and every check passes, go to step 4.
 
 Otherwise, first run `scripts/check-protection.sh <owner/repo> <base branch>`, with the `baseRefName` from step 1. If it refuses, show the owner its list of missing settings, run `scripts/pr-labels.sh <owner/repo> <issue> blocked`, and go to step 5. Without those settings nothing on GitHub would stop the agent's account from merging or approving, so the agent doesn't start. Don't change the settings yourself: they belong to the owner.
 
-Then delegate to the `skills:pr-babysitter` agent. Give it the PR number, the head branch, the failing checks, the `act` JSON exactly as the script printed it, and the linked issue for the `Refs:` footer. It fixes, pushes, replies, resolves, and waits for checks, and stops after 3 attempts without progress.
+Next run `scripts/push-fix.sh --start <pr>`. It prints the repository's test and lint commands, which the agent's pushes must pass, and starts counting attempts. If it refuses, for example because the base branch has no `.claude/checks`, handle it like a refusal from `check-protection.sh`.
+
+Then delegate to the `skills:pr-babysitter` agent. Give it the PR number, the head branch, the failing checks, the `act` JSON exactly as the script printed it, and the linked issue for the `Refs:` footer. It pushes only with `scripts/push-fix.sh`, which runs those commands first and waits for GitHub's checks, and answers only with `scripts/reply.sh`. Both are part of the fix, so leave them alone when the owner declines local verification: that covers only step 4.
 
 Then read its report:
 
