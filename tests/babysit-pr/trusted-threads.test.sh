@@ -13,10 +13,13 @@ cat >"$dir/bin/gh" <<'GH'
 # Fake gh: `api graphql` prints $GRAPHQL, or $GRAPHQL2 when asked for the page
 # after cursor c1; `api repos/<o>/<r>/collaborators/<login>/permission` prints
 # the login's permission from $PERMS ("login permission" lines), fails like
-# GitHub's 404 for a non-collaborator, and like a rate limit for $RATE_LIMITED.
+# GitHub's 404 for a non-collaborator, and like a rate limit for $RATE_LIMITED;
+# `api user` prints $GH_USER, the session's login (teammate by default).
 [[ -n "${GH_FAIL:-}" ]] && { echo "gh: HTTP 502" >&2; exit 1; }
 if [[ "$1 $2" == "api graphql" ]]; then
   if [[ " $* " == *" after=c1 "* ]]; then cat "$GRAPHQL2"; else cat "$GRAPHQL"; fi
+elif [[ "$1 $2" == "api user" ]]; then
+  echo "${GH_USER:-teammate}"
 elif [[ "$1" == api && "$2" =~ ^repos/[^/]+/[^/]+/collaborators/([^/]+)/permission$ ]]; then
   login="${BASH_REMATCH[1]}"
   [[ "$login" == "${RATE_LIMITED:-}" ]] && { echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }
@@ -684,3 +687,48 @@ act '[.act[] | select(.thread_id == "T_mixed")] | length == 1' \
   "a write user's thread with a stranger's reply should still be acted on"
 act '[.not_acted_on[] | select(.url == "https://x/m2" and .author == "visitor")] | length == 1' \
   "a stranger's reply in a write user's open thread should be listed as not acted on (R2)"
+
+# The agent resolves a thread after its fix (R3). A write user's reply in it
+# after that, which GitHub leaves resolved, is a new request: it must reach
+# the agent, not vanish with the resolved thread.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": [
+    {"id": "T_reply", "isResolved": true, "resolvedBy": {"login": "teammate"}, "path": "src/a.ts", "line": 4, "comments": {"nodes": [
+      {"author": {"login": "owner"}, "body": "Rename this.", "url": "https://x/p1"},
+      {"author": {"login": "teammate"}, "body": "Fixed in 1234567.", "url": "https://x/p2"},
+      {"author": {"login": "owner"}, "body": "b.ts still uses the old name.", "url": "https://x/p3"}]}},
+    {"id": "T_fixed", "isResolved": true, "resolvedBy": {"login": "teammate"}, "path": "src/c.ts", "line": 1, "comments": {"nodes": [
+      {"author": {"login": "owner"}, "body": "Add a test.", "url": "https://x/q1"},
+      {"author": {"login": "teammate"}, "body": "Fixed in 89abcde.", "url": "https://x/q2"}]}}]},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": []}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.thread_id == "T_reply" and (.body | contains("b.ts still uses the old name.")))] | length == 1' \
+  "a write user's reply in a thread the agent resolved should be acted on"
+act '[.act[], .not_acted_on[] | select(.thread_id == "T_fixed" or .url == "https://x/q1")] | length == 0' \
+  "a thread resolved after the agent's reply should stay out"
+
+# A thread the owner resolved after the agent's reply was closed on purpose,
+# though its last comment is not the resolver's: it stays out.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": [
+    {"id": "T_owner", "isResolved": true, "resolvedBy": {"login": "owner"}, "path": "src/a.ts", "line": 4, "comments": {"nodes": [
+      {"author": {"login": "owner"}, "body": "Rename this.", "url": "https://x/o1"},
+      {"author": {"login": "teammate"}, "body": "I kept the name, since callers rely on it.", "url": "https://x/o2"}]}}]},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": []}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[], .not_acted_on[] | select(.thread_id == "T_owner" or .url == "https://x/o1")] | length == 0' \
+  "a thread the owner resolved after the agent's reply should stay out"
