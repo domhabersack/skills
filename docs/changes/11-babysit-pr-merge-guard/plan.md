@@ -689,6 +689,29 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description: AC5's note says the agent's reply wording and check wait are instruction-only, with no eval; the `trusted-threads.sh` Changes bullet says the one-line form counts at the top or after a blank line; the live-run notes list step 91's fix; and the twenty-fifth-review section.
     - Commit: none
 
+94. Print the whole usage text of `trusted-threads.sh`.
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-sixth review's "should print the whole usage" (the usage text ends with `2 usage error.`), next to the missing-PR case.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (`usage()` prints lines 2 to 19), `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `tests/babysit-pr/check-protection.test.sh:541` (a test of the whole usage text)
+    - Conventions: test first, test committed on its own; macOS bash 3.2
+    - Commits: `test(babysit-pr): expect the whole usage of trusted-threads`, `fix(babysit-pr): print the whole usage of trusted-threads`
+95. Read a fence that starts a list item (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-sixth review's "a question after a fence that starts a list item should answer the comment", plus a second input with the same property: an ordered item (`1. ```sh`) in a question.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (`fence_open`'s opener becomes `^ {0,3}(?:(?:[-+*]|[0-9]{1,9}[.)]) +)?(?:(?<b>`{3,})[^`]*|(?<t>~{3,}).*)$`), `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:104` (`fence_open`)
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+; no apostrophe in the jq program
+    - Commits: `test(babysit-pr): reproduce a fence in a list item hiding a marker`, `fix(babysit-pr): read a fence that starts a list item`
+96. Reword the header's answer clause.
+    - Test first: none: the usage test from step 94 checks only its last line, and the wording changes no other behavior. The header stays at the same number of lines, or `usage()`'s range moves with it in the same commit.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (header lines 2 to 13: the two answer forms in parentheses, and "change requests" starting its own clause, rewrapped)
+    - Commit: `docs(babysit-pr): separate the answer clause in the header`
+97. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: the `trusted-threads.sh` Changes bullet names list-item fences, the live-run notes list steps 94 and 95's fixes, and the twenty-sixth-review section.
+    - Commit: none
+
+After step 97, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 93, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 90, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
