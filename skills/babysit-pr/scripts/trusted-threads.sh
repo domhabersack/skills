@@ -40,11 +40,8 @@ graphql 'query($owner: String!, $name: String!, $number: Int!) {
     headRefOid commits(last: 1) { nodes { commit { committedDate } } }
   } } }' >"$tmp/head.json"
 
-# The session's login. The agent resolves a thread right after its reply, and
-# GitHub leaves a thread resolved when someone replies in it, so a thread this
-# account resolved whose last comment is someone else's counts as open again.
+# The session's login, which resolves a thread after its fix reply.
 me="$(gh api user --jq .login)"
-open_thread='def open_thread: select((.isResolved | not) or (.resolvedBy.login == $me and .comments.nodes[-1].author.login != $me));'
 
 # paginate <connection> <node fields>: every node of the PR's connection, as
 # one JSON array, following endCursor until the last page.
@@ -88,14 +85,22 @@ while IFS= read -r login; do
   case "$permission" in
     admin | maintain | write) trusted="$(jq -c --arg l "$login" '. + [$l]' <<<"$trusted")" ;;
   esac
-done < <(jq -rn --arg me "$me" --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" "$open_thread"'
-  [$t[0][] | open_thread | .comments.nodes[].author.login]
+done < <(jq -rn --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
+  [$t[0][].comments.nodes[].author.login]
   + [$r[0][].author.login] + [$c[0][].author.login]
   | map(select(. != null)) | unique | .[]')
 
 jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.json" \
-  --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" "$open_thread"'
+  --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
+  # GitHub leaves a thread resolved when someone replies in it, so a thread
+  # this account resolved stays closed only while the last write user to
+  # comment in it is this account, with its "Fixed in <sha>." reply. A
+  # new request from a write user, or a question from the agent, opens it
+  # again; a reply from a stranger does not.
+  def fixed_by_me: [.comments.nodes[] | select(.author.login | ok)] | last
+    | . != null and .author.login == $me and ((.body // "") | test("^Fixed in [0-9a-f]{7,40}\\."));
+  def open_thread: select((.isResolved | not) or (.resolvedBy.login == $me and (fixed_by_me | not)));
   # A comment is named by the part of its URL after "#", which a rename or a
   # transfer of the repository leaves as it is.
   def key: (. // "") | if test("#") then split("#") | last else . end;
@@ -179,6 +184,10 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
         # A stranger'"'"'s reply in a write user'"'"'s thread stays out of its body.
         + [$threads[] | select(.comments.nodes[0].author.login | ok) | .comments.nodes[1:][]
             | select(.author.login | ok | not) | {kind: "thread", author: .author.login, url}]
+        # So does one after the agent'"'"'s fix in a thread it resolved.
+        + [$t[0][] | select(.isResolved and .resolvedBy.login == $me and fixed_by_me)
+            | .comments.nodes as $n | ([range($n | length) | select($n[.].author.login | ok)] | last) as $i
+            | $n[$i + 1:][] | {kind: "thread", author: .author.login, url}]
         + [$r[0][] | select((.author.login | ok | not) and unanswered
             and (.state == "CHANGES_REQUESTED" or (.body // "") != ""))
             | {kind: "review", author: .author.login, url}]
