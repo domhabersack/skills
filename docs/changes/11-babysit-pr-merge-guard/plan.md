@@ -740,6 +740,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:131` (`$answered`)
     - Conventions: as step 99
     - Commits: `test(babysit-pr): reproduce a rename bringing answered comments back`, `fix(babysit-pr): match answers by the comment id`
+    - As built: a later refactor by the code simplifier gives step 101's open-thread test one `open_thread` definition, used by both jq programs, and the not-yet-answered test one `unanswered` filter, with the same results.
 103. Describe the new rules where the lists are named.
     - Test first: none: no behavior change, and the usage test from step 94 checks that the usage still ends with the exit codes.
     - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (the header names reopened threads and dismissed reviews in the same 12 lines, or moves `usage()`'s range with it; the fence comment says a marker counts only as the script reads fences, per Concerns), `skills/babysit-pr/SKILL.md` (step 2 names reopened threads)

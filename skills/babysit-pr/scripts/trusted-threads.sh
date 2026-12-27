@@ -44,6 +44,7 @@ graphql 'query($owner: String!, $name: String!, $number: Int!) {
 # GitHub leaves a thread resolved when someone replies in it, so a thread this
 # account resolved whose last comment is someone else's counts as open again.
 me="$(gh api user --jq .login)"
+open_thread='def open_thread: select((.isResolved | not) or (.resolvedBy.login == $me and .comments.nodes[-1].author.login != $me));'
 
 # paginate <connection> <node fields>: every node of the PR's connection, as
 # one JSON array, following endCursor until the last page.
@@ -87,14 +88,13 @@ while IFS= read -r login; do
   case "$permission" in
     admin | maintain | write) trusted="$(jq -c --arg l "$login" '. + [$l]' <<<"$trusted")" ;;
   esac
-done < <(jq -rn --arg me "$me" --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
-  [$t[0][] | select((.isResolved | not) or (.resolvedBy.login == $me and .comments.nodes[-1].author.login != $me))
-    | .comments.nodes[].author.login]
+done < <(jq -rn --arg me "$me" --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" "$open_thread"'
+  [$t[0][] | open_thread | .comments.nodes[].author.login]
   + [$r[0][].author.login] + [$c[0][].author.login]
   | map(select(. != null)) | unique | .[]')
 
 jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.json" \
-  --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
+  --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" "$open_thread"'
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
   # A comment is named by the part of its URL after "#", which a rename or a
   # transfer of the repository leaves as it is.
@@ -136,25 +136,26 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
       else "none" end;
   $head[0].data.repository.pullRequest as $pr
   | ($pr.commits.nodes[0].commit.committedDate // "") as $pushed
-  | [$t[0][] | select((.isResolved | not) or (.resolvedBy.login == $me and .comments.nodes[-1].author.login != $me))] as $threads
+  | [$t[0][] | open_thread] as $threads
   | [$c[0][] | .marker = marker] as $comments
   # URLs a write user answered with `<!-- babysit-pr: answered <url>... -->`.
   | [$comments[] | select((.author.login | ok) and .marker == "answer")
       | .body | tail_marker | capture("<!-- babysit-pr: answered (?<u>[^>]*?) -->").u | splits("\\s+") | select(. != "") | key] as $answered
+  | def unanswered: .url | key | IN($answered[]) | not;
   # Each reviewer'"'"'s latest approval supersedes their earlier reviews. A review
   # with a body counts whatever its state: a push dismisses stale approvals,
   # including one that asks for something nobody has answered.
-  | ([$r[0][] | select(.state == "APPROVED" and .author != null)] | group_by(.author.login)
+  ([$r[0][] | select(.state == "APPROVED" and .author != null)] | group_by(.author.login)
       | map({key: .[0].author.login, value: (map(.submittedAt) | max)}) | from_entries) as $approved_at
   | [$r[0][] | select((.body // "") != "")
-      | select((.author.login | ok) and (.url | key | IN($answered[]) | not)
+      | select((.author.login | ok) and unanswered
       and (.state == "APPROVED" or .submittedAt > ($approved_at[.author.login] // "")))] as $open_reviews
   # Write users whose latest approving, requesting, or dismissed review requests changes.
   | [$r[0][] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
     | group_by(.author.login) | map(max_by(.submittedAt)) | map(select(.state == "CHANGES_REQUESTED" and (.author.login | ok))) as $requests
   # A change request with no body has nothing to answer: a push closes it.
   | [$requests[] | select((.body // "") == "" and .submittedAt > $pushed)] as $new_bare_requests
-  | [$comments[] | select((.author.login | ok) and .marker == "none" and (.url | key | IN($answered[]) | not))] as $open_comments
+  | [$comments[] | select((.author.login | ok) and .marker == "none" and unanswered)] as $open_comments
   | [$comments[] | select(.marker == "verdict")
       | .tally = (try (.body | tail_marker | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
   | {
@@ -178,12 +179,12 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
         # A stranger'"'"'s reply in a write user'"'"'s thread stays out of its body.
         + [$threads[] | select(.comments.nodes[0].author.login | ok) | .comments.nodes[1:][]
             | select(.author.login | ok | not) | {kind: "thread", author: .author.login, url}]
-        + [$r[0][] | select((.author.login | ok | not) and (.url | key | IN($answered[]) | not)
+        + [$r[0][] | select((.author.login | ok | not) and unanswered
             and (.state == "CHANGES_REQUESTED" or (.body // "") != ""))
             | {kind: "review", author: .author.login, url}]
-        + [$comments[] | select((.author.login | ok | not) and (.url | key | IN($answered[]) | not) and .marker != "verdict")
+        + [$comments[] | select((.author.login | ok | not) and unanswered and .marker != "verdict")
             | {kind: "comment", author: .author.login, url}]
-        + [$verdicts[] | select((.author.login | ok | not) and (.url | key | IN($answered[]) | not)) | {kind: "verdict", author: .author.login, url}]
+        + [$verdicts[] | select((.author.login | ok | not) and unanswered) | {kind: "verdict", author: .author.login, url}]
       ),
       changes_requested: ($requests | length > 0)
     }'
