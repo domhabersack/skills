@@ -84,7 +84,7 @@ Steps 1–3 were rewritten after the fifth review, when the spec moved the owner
      - one from a read user is not
      - an admin user counts as write
      - `gh` failing makes the script exit non-zero
-     - added after review-change: a write user's PR comment or review with a body (any state but dismissed) is listed under `act` until a write user's comment answers it with `<!-- babysit-pr: answered <url> -->` as its last non-blank line, whatever its time, and a stranger's marker hides nothing; each PR comment is classified once by its last non-blank line (verdict, answer, a write user's `## Local verification of` output, or an ordinary comment), so a marker mentioned mid-body counts for nothing and a stranger's comment is always listed; strangers' comments and reviews since the latest commit go under `not_acted_on` (R2); `## Local verification of` output and the answers are left out; a reviewer's approval supersedes their earlier reviews, so a request they later approved doesn't count (R7); an empty-body change request counts only when made since the latest commit, and still sets `changes_requested` afterwards; a verdict counts only when its tally's `sha` is the head and it requested changes; threads past the first page are found; a permission lookup that fails with anything but a 404 exits 1
+     - added after review-change: a write user's PR comment or review with a body (any state but dismissed) is listed under `act` until a write user's comment ends in `<!-- babysit-pr: answered <url> -->` (the end of its last non-blank line, which isn't code or a quote), whatever its time, and a stranger's marker hides nothing; each PR comment is classified once by its last non-blank line (verdict, answer, a write user's `## Local verification of` output, or an ordinary comment), so a marker mentioned mid-body counts for nothing and a stranger's comment is always listed; strangers' comments and reviews since the latest commit go under `not_acted_on` (R2); `## Local verification of` output and the answers are left out; a reviewer's approval supersedes their earlier reviews, so a request they later approved doesn't count (R7); an empty-body change request counts only when made since the latest commit, and still sets `changes_requested` afterwards; a verdict counts only when its tally's `sha` is the head and it requested changes; threads past the first page are found; a permission lookup that fails with anything but a 404 exits 1
    - Output: `{act, not_acted_on, changes_requested}`. Kinds are `thread`, `review`, `comment`, and `verdict`. A review or PR comment can't be resolved, so a write user's one with a body stays open until a write user's comment ends in `<!-- babysit-pr: answered <url> -->`; `pr-babysitter` posts that after its fix, or with its question. A reviewer's approval supersedes their earlier reviews. The first version closed a comment with the next commit, which dropped requests posted while the agent worked and missed comment reviews (second review). A change request with no body has nothing to answer, so it counts only when made since the latest commit. Strangers' reviews and comments stay under `not_acted_on` until a write user's comment answers them with the same marker, as R2 asks; listing them only from the latest commit on dropped them after the agent's next push (third review). A deleted account's review has a null author and is skipped. Each connection is paged 100 at a time through `endCursor`.
    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`
    - Example to copy: `tests/grill/spec-labels.test.sh:11-23` (fake `gh` heredoc on `PATH` that rejects unknown calls)
@@ -645,6 +645,19 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: no behavior change.
     - Files: the PR description: the evals criterion without the previous round's sentence, the `trusted-threads.sh` Changes bullet (a write user's PR comments, with or without a body), "step 4" in the twenty-first-review section, and the twenty-second-review section.
     - Commit: none
+
+86. Treat a quoted or code line as no marker (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-third review's two Tests to add: "a write user's reply ending in a quoted answer" (a `>` answer and a `>` tally, which must stay on `act` and leave the request and the head's verdict there) and "an answer whose marker line is indented two spaces", which answers its comment. A table row `quote-tally` (`> ` and a tally) is an ordinary comment from a write user.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:99` (`tail_marker`, whose `test("^\\S")` becomes `test("^ {0,3}[^\\s>]")`) and the comment above it
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+; no apostrophe in the jq program
+    - Commits: `test(babysit-pr): reproduce a quoted marker read as a marker`, `fix(babysit-pr): read no marker from a quoted or code line`
+87. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: the AC5 note cites the evals at the head for `4c432de`, the live-run notes list the `fix` commit of step 86, and the twenty-third-review section.
+    - Commit: none
+
+After step 87, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 85, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
