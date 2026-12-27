@@ -39,6 +39,11 @@ graphql 'query($owner: String!, $name: String!, $number: Int!) {
     headRefOid commits(last: 1) { nodes { commit { committedDate } } }
   } } }' >"$tmp/head.json"
 
+# The session's login. The agent resolves a thread right after its reply, and
+# GitHub leaves a thread resolved when someone replies in it, so a thread this
+# account resolved whose last comment is someone else's counts as open again.
+me="$(gh api user --jq .login)"
+
 # paginate <connection> <node fields>: every node of the PR's connection, as
 # one JSON array, following endCursor until the last page.
 paginate() {
@@ -62,7 +67,7 @@ paginate() {
   jq -s . "$tmp/$1.jsonl" >"$tmp/$1.json"
 }
 
-paginate reviewThreads 'id isResolved path line comments(first: 100) { nodes { author { login } body url } }'
+paginate reviewThreads 'id isResolved resolvedBy { login } path line comments(first: 100) { nodes { author { login } body url } }'
 paginate reviews 'author { login } state body url submittedAt'
 paginate comments 'author { login } body url createdAt'
 
@@ -81,12 +86,13 @@ while IFS= read -r login; do
   case "$permission" in
     admin | maintain | write) trusted="$(jq -c --arg l "$login" '. + [$l]' <<<"$trusted")" ;;
   esac
-done < <(jq -rn --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
-  [$t[0][] | select(.isResolved | not) | .comments.nodes[].author.login]
+done < <(jq -rn --arg me "$me" --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
+  [$t[0][] | select((.isResolved | not) or (.resolvedBy.login == $me and .comments.nodes[-1].author.login != $me))
+    | .comments.nodes[].author.login]
   + [$r[0][].author.login] + [$c[0][].author.login]
   | map(select(. != null)) | unique | .[]')
 
-jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
+jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.json" \
   --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
   # Each PR comment is classified once, by its last non-blank line, where
@@ -124,7 +130,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
       else "none" end;
   $head[0].data.repository.pullRequest as $pr
   | ($pr.commits.nodes[0].commit.committedDate // "") as $pushed
-  | [$t[0][] | select(.isResolved | not)] as $threads
+  | [$t[0][] | select((.isResolved | not) or (.resolvedBy.login == $me and .comments.nodes[-1].author.login != $me))] as $threads
   | [$c[0][] | .marker = marker] as $comments
   # URLs a write user answered with `<!-- babysit-pr: answered <url>... -->`.
   | [$comments[] | select((.author.login | ok) and .marker == "answer")
