@@ -695,6 +695,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: `tests/babysit-pr/check-protection.test.sh:541` (a test of the whole usage text)
     - Conventions: test first, test committed on its own; macOS bash 3.2
     - Commits: `test(babysit-pr): expect the whole usage of trusted-threads`, `fix(babysit-pr): print the whole usage of trusted-threads`
+    - As built: the test reads the usage from the script's stderr, where `usage()` prints it; the review's version read stdout, which is empty, so it could never pass.
 95. Read a fence that starts a list item (R2).
     - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-sixth review's "a question after a fence that starts a list item should answer the comment", plus a second input with the same property: an ordered item (`1. ```sh`) in a question.
     - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (`fence_open`'s opener becomes `^ {0,3}(?:(?:[-+*]|[0-9]{1,9}[.)]) +)?(?:(?<b>`{3,})[^`]*|(?<t>~{3,}).*)$`), `tests/babysit-pr/trusted-threads.test.sh`

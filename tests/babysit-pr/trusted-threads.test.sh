@@ -217,6 +217,7 @@ GH_FAIL=1 run octocat/hello 7
 
 run octocat/hello
 [[ $code == 2 ]] || fail "a missing PR number should be a usage error, got $code"
+[[ "$(cat "$dir/stderr")" == *"2 usage error."* ]] || fail "should print the whole usage, got: $(cat "$dir/stderr")"
 
 # GitHub returns a null author for a deleted account. An approval from one
 # is skipped, and the owner's request is still listed.
