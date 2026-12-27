@@ -188,6 +188,20 @@ for thread in "T_open 11" "T_again 23"; do
   on_act "https://x/7#discussion_r12" || fail "the later request should be on the act list"
 done
 
+name="a question that hides its marker"
+hides=(
+  'The log says:\n\n```\nerror: no such file\n'
+  'The log says:\n\n````\nerror: no such file\n```\n'
+  '## Local verification of abc123 failed, should I look into it?\n'
+)
+for text in "${hides[@]}"; do
+  setup
+  # shellcheck disable=SC2059
+  printf "$text" >"$dir/hides.md"
+  run 7 ask "https://x/7#issuecomment-51" "$dir/hides.md"
+  refused "code fence"
+done
+
 name="usage"
 setup
 for args in "" "7 fixed https://x/7#discussion_r11" "7 done https://x/7#discussion_r11 1234567" "x fixed https://x/7#discussion_r11 1234567" "7 fixed https://x/7#discussion_r11 HEAD" "7 ask https://x/7#discussion_r11 $dir/missing"; do
