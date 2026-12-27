@@ -143,9 +143,12 @@ echo "pushed: $head is at $sha"
 
 # GitHub takes a moment to move the PR to the new commit and to report its
 # checks, and a job can appear only once the one it needs is done. So the
-# checks are finished when two reads in a row say so.
+# checks are finished when two reads in a row say so, a minute in at the
+# earliest. The 8 minutes count from the start of the script, commands
+# included, so it ends by itself within the agent's 10-minute timeout.
 finished=0
-for ((poll = 1; poll <= 48; poll++)); do
+done=no
+for ((poll = 1; poll <= 48 && SECONDS < 480; poll++)); do
   if [[ "$(gh pr view "$pr" --json headRefOid | jq -r .headRefOid)" == "$sha" ]]; then
     if ! checks="$(gh pr checks "$pr" --json name,workflow,bucket,link 2>"$output")"; then
       if [[ -z "$checks" ]]; then
@@ -164,13 +167,16 @@ for ((poll = 1; poll <= 48; poll++)); do
       finished=0
     else
       finished=$((finished + 1))
-      ((finished < 2)) || break
+      if ((finished >= 2 && poll > 6)); then
+        done=yes
+        break
+      fi
     fi
   fi
   sleep 10
 done
-if ((finished < 2)); then
-  echo "still running: GitHub's checks on $sha aren't done after 8 minutes. Run this again to keep waiting."
+if [[ $done == no ]]; then
+  echo "still running: 8 minutes are up, and GitHub's checks on $sha aren't done. Run this again to keep waiting."
   exit 4
 fi
 
