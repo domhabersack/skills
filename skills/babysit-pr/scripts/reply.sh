@@ -3,7 +3,8 @@
 # reads. `fixed` names the pushed commit and resolves a thread. `ask` posts a
 # question, reasons, or why nothing needs to change, and leaves a thread open.
 # The item is its url on the list, which is read again first, so only a write
-# user's unanswered item can be answered.
+# user's unanswered item can be answered. A thread's url changes with each new
+# request in it, so one the agent hasn't read is never closed.
 #
 # Usage: reply.sh <pr> fixed <url> <sha>
 #        reply.sh <pr> ask <url> <file with the text>
@@ -11,7 +12,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,11s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 refuse() {
@@ -30,7 +31,7 @@ esac
 
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 item="$("$(dirname "$0")/trusted-threads.sh" "$repo" "$pr" | jq -c --arg url "$url" '[.act[] | select(.url == $url)][0] // empty')"
-[[ -n "$item" ]] || refuse "$url isn't on PR #$pr's act list: it's answered already, or it isn't from a user with write access."
+[[ -n "$item" ]] || refuse "$url isn't on PR #$pr's act list: it's answered already, it isn't from a user with write access, or someone added to the thread since you read it. Run trusted-threads.sh again."
 kind="$(jq -r .kind <<<"$item")"
 [[ "$kind" != verdict ]] || refuse "a review-change verdict needs no answer; the next push makes it stale."
 
@@ -57,7 +58,7 @@ if [[ "$kind" != thread ]]; then
 fi
 
 thread="$(jq -r .thread_id <<<"$item")"
-gh api "repos/$repo/pulls/$pr/comments/${url##*#discussion_r}/replies" -F body=@"$body" >/dev/null
+gh api "repos/$repo/pulls/$pr/comments/$(jq -r .reply_to <<<"$item")/replies" -F body=@"$body" >/dev/null
 if [[ "$2" == fixed ]]; then
   # shellcheck disable=SC2016
   gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' -f id="$thread" >/dev/null

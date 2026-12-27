@@ -15,14 +15,15 @@
 # a write user's latest review still requests changes (pr:changes-requested).
 #
 # Usage: trusted-threads.sh <owner/repo> <pr>
-# Prints: {"act": [{kind, thread_id?, path?, line?, author, body, url}],
+# Prints: {"act": [{kind, thread_id?, path?, line?, reply_to?, author, body,
+#          url}],
 #          "not_acted_on": [{kind, author, url}], "changes_requested": bool}
 #          kind is thread, review, comment, or verdict.
 # Exit codes: 0 listed, 1 gh failed, 2 usage error.
 set -euo pipefail
 
 usage() {
-  sed -n '2,21s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,22s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
@@ -126,6 +127,11 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
   def fixed_by_me: [.comments.nodes[] | select(.author.login | ok)] | last
     | . != null and .author.login == $me and ((.body // "") | test("^Fixed in [0-9a-f]{7,40}\\."));
   def open_thread: select((.isResolved | not) or (.resolvedBy.login == $me and (fixed_by_me | not)));
+  # A thread goes by its last comment from a write user other than this
+  # account, so reply.sh refuses an answer to a thread someone has added to
+  # since the list was read.
+  def last_request: [.comments.nodes[] | select(.author.login | ok)]
+    | ([.[] | select(.author.login != $me)] | last) // last | .url;
   # A comment is named by the part of its URL after "#", which a rename or a
   # transfer of the repository leaves as it is.
   def key: (. // "") | if test("#") then split("#") | last else . end;
@@ -201,7 +207,7 @@ jq -n --argjson trusted "$trusted" --arg me "$me" --slurpfile head "$tmp/head.js
           | {kind: "thread", thread_id: .id, path, line,
              author: .comments.nodes[0].author.login,
              body: ([.comments.nodes[] | select(.author.login | ok) | "\(.author.login): \(.body)"] | join("\n\n")),
-             url: .comments.nodes[0].url}]
+             url: last_request, reply_to: (.comments.nodes[0].url | key | ltrimstr("discussion_r"))}]
         + [$open_reviews[], $new_bare_requests[]
             | {kind: "review", author: .author.login, body, url}]
         + [$open_comments[] | {kind: "comment", author: .author.login, body, url}]
