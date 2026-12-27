@@ -597,3 +597,44 @@ act '[.act[] | select(.url == "https://x/ask")] | length == 0' \
   "a question after an inline triple-backtick span should answer the comment"
 act '[.act[] | select(.url == "https://x/question")] | length == 0' \
   "the agent's question after an inline triple-backtick span should not come back as a request"
+
+# A fence can start a list item, on the line of its bullet, as CommonMark has
+# it: its closing run, indented to the item's text, closes it. The agent's
+# question that shows a command that way still ends in its marker.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "owner"}, "body": "Please drop the retry.", "url": "https://x/ask", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "The retry is what keeps this green:\n\n- ```sh\n  npm test -- --retry 2\n  ```\n\nShould I drop it anyway?\n\n<!-- babysit-pr: answered https://x/ask -->", "url": "https://x/question", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://x/ask")] | length == 0' \
+  "a question after a fence that starts a list item should answer the comment"
+act '[.act[] | select(.url == "https://x/question")] | length == 0' \
+  "the agent's question after a fence that starts a list item should not come back as a request"
+
+# The same with an ordered item: a number and a dot start the item, and its
+# closing run, indented to the item's text, closes the fence.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "owner"}, "body": "Please drop the retry.", "url": "https://x/ask", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Two runs show it:\n\n1. ```sh\n   npm test -- --retry 2\n   ```\n\nShould I drop it anyway?\n\n<!-- babysit-pr: answered https://x/ask -->", "url": "https://x/question", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://x/ask")] | length == 0' \
+  "a question after a fence that starts an ordered item should answer the comment"
+act '[.act[] | select(.url == "https://x/question")] | length == 0' \
+  "the agent's question after a fence that starts an ordered item should not come back as a request"
