@@ -368,7 +368,9 @@ act '[.act[] | select(.kind == "comment" and .url == "https://x/ask")] | length 
 # Every kind of comment, from a write user and from a stranger. Each row is a
 # body, where teammate's copy must land, and where visitor's must land, as
 # "<list> <kind>" or "none". A comment is classified by its last non-blank
-# line only; a stranger's comment is always listed, whatever it looks like.
+# line only, and a marker counts only where it ends that line and the line
+# isn't indented, since an indented line is quoted code. A stranger's comment
+# is always listed, whatever it looks like.
 tally='<!-- review-change: {"sha": "abc123", "verdict": "changes-requested"} -->'
 table="$(jq -n --arg tally "$tally" --arg long "$(printf '%65536s' '')x" '[
   ["plain",        "Please rename it.",                                        "act comment", "not comment"],
@@ -381,7 +383,12 @@ table="$(jq -n --arg tally "$tally" --arg long "$(printf '%65536s' '')x" '[
   ["local-tally",  "## Local verification of abc123\n\n$ make\n\($tally)",     "none",        "not verdict"],
   ["empty",        "",                                                         "act comment", "not comment"],
   ["blank",        "  \n \n",                                                  "act comment", "not comment"],
-  ["long",         $long,                                                      "act comment", "not comment"]
+  ["long",         $long,                                                      "act comment", "not comment"],
+  ["quoted",       "Please check the parser.",                                 "act comment", "not comment"],
+  ["indented-answer", "Quoting the old reply:\n\n    <!-- babysit-pr: answered https://x/AUTHOR-quoted -->", "act comment", "not comment"],
+  ["indented-tally", "The old parser read this line:\n\n    \($tally)",         "act comment", "not comment"],
+  ["fixed",        "Please fix the typo.",                                     "none",        "not comment"],
+  ["inline-answer", "Fixed in 1234567. <!-- babysit-pr: answered https://x/AUTHOR-fixed -->", "none", "not comment"]
 ]')"
 jq -n --argjson rows "$table" '{data: {repository: {pullRequest: {
   headRefOid: "abc123",
@@ -400,3 +407,41 @@ while IFS=$'\t' read -r row author want; do
     | if length == 0 then "none" else join(", ") end' <<<"$out")"
   [[ "$got" == "$want" ]] || fail "every kind of comment: $author's $row should be $want, got $got"
 done < <(jq -r '.[] | "\(.[0])\tteammate\t\(.[2])", "\(.[0])\tvisitor\t\(.[3])"' <<<"$table")
+
+# pr-babysitter is told to answer with a comment "ending in a marker", so an
+# answer that puts the marker at the end of its one line still answers.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "owner"}, "body": "Please rename the helper.", "url": "https://x/ask", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Fixed in 1234567. <!-- babysit-pr: answered https://x/ask -->", "url": "https://x/fixed", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://x/ask")] | length == 0' \
+  "an answer ending in its marker on the same line should answer the comment"
+act '[.act[] | select(.url == "https://x/fixed")] | length == 0' \
+  "the agent's own one-line answer should not come back as a request"
+
+# A stranger's comment stays under not_acted_on until a write user answers it,
+# whatever its last line is.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "visitor"}, "body": "Looks off.\n\n<!-- review-change: {\"sha\": \"abc123\", \"verdict\": \"changes-requested\"} -->", "url": "https://x/stranger", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "Not acting on this.\n\n<!-- babysit-pr: answered https://x/stranger -->", "url": "https://x/answer", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.not_acted_on[] | select(.url == "https://x/stranger")] | length == 0' \
+  "a stranger's comment ending in a tally should drop out once a write user answers it"
