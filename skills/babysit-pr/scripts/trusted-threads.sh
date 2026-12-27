@@ -98,16 +98,14 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   # answer, the agent one-line "Fixed in <sha>." form at the top of the comment
   # or after a blank line. A fence opened above it and never closed makes it
   # code. One pass over the lines, so a long comment costs no more than reading it.
-  # An open fence is kept as its character and length, so each line is tested
-  # against fixed patterns only. A backtick run followed by another backtick on
-  # its line is inline code, not a fence.
+  # An open fence is kept as its opening run, which a closing run starts with,
+  # so each line is tested against fixed patterns only. A backtick run followed
+  # by another backtick on its line is inline code, not a fence.
   def fence_open: reduce .[] as $x (null; . as $f
       | if $f == null then
-          ([$x | capture("^ {0,3}(?:(?<b>`{3,})[^`]*|(?<t>~{3,}).*)$")] | .[0])
-          | if . == null then null else (.b // .t) as $r | {c: $r[:1], n: ($r | length)} end
-        else ([$x | capture("^ {0,3}(?<r>`+|~+)\\s*$")] | .[0].r) as $r
-          | if $r != null and $r[:1] == $f.c and ($r | length) >= $f.n then null else $f end
-        end);
+          [$x | capture("^ {0,3}(?:(?<b>`{3,})[^`]*|(?<t>~{3,}).*)$")] | .[0] | .b // .t
+        elif [$x | capture("^ {0,3}(?<r>`+|~+)\\s*$")] | .[0].r // "" | startswith($f) then null
+        else $f end);
   def tail_marker: [split("\n")[] | rtrimstr("\r")] as $ls
     | ([range($ls | length) | select($ls[.] | test("\\S"))] | last) as $i
     | if $i == null or ($ls[:$i] | fence_open) != null then ""

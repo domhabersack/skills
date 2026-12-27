@@ -679,6 +679,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:99` (`fence_open`, whose state becomes `{c, n}`, the fence character and length taken once when it opens; a closing line is matched by `^ {0,3}(?<c>`+|~+)\s*$` and compared with them; an opener is `^ {0,3}(?:(?<b>`{3,})[^`]*|(?<t>~{3,}).*)$`)
     - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+; no apostrophe in the jq program
     - Commits: `test(babysit-pr): reproduce a long fence stalling the comment pass`, `fix(babysit-pr): keep the fence pass linear and skip inline code`
+    - As built: a later refactor by the code simplifier keeps the open fence as its opening run instead of `{c, n}`, and a closing run closes it when it starts with that run, with the same results.
 92. Describe the two marker forms where an answer is named.
     - Test first: none: no behavior change.
     - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (header), `skills/babysit-pr/SKILL.md` (step 2's description of an answer)
