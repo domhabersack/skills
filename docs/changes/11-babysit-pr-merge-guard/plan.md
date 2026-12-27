@@ -711,6 +711,13 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description: the `trusted-threads.sh` Changes bullet names list-item fences, the live-run notes list steps 94 and 95's fixes, and the twenty-sixth-review section.
     - Commit: none
 
+98. Widen the accepted Markdown risk to both directions.
+    - Test first: none: no behavior change.
+    - Files: the PR description: the Risks bullet "Markers in hand-written Markdown" says a misread layout can also leave a real marker uncounted, so the agent sees a comment again (its own question as a request), bounded by its three attempts; the live-run notes name `1b89202`; and the twenty-seventh-review section.
+    - Commit: none (the spec change is committed with this plan step)
+
+After step 98, no script changed, so the tests, lints and evals at `3839525` stand.
+
 After step 97, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 93, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
