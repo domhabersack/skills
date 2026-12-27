@@ -179,7 +179,7 @@ case "${push_urls[0]:-}" in
   "git@github.com:$repo" | "git@github.com:$repo.git" | "ssh://git@github.com/$repo" | "ssh://git@github.com/$repo.git") ;;
   "https://github.com/$repo" | "https://github.com/$repo.git") ;;
   "") missing+=("git push from this clone to $repo only: the clone has no origin remote") ;;
-  *) missing+=("git push from this clone to $repo only: origin ($(sed -E 's#://[^/@]*@#://#' <<<"${push_urls[0]}")) isn't $repo on github.com") ;;
+  *) missing+=("git push from this clone to $repo only: origin ($(sed -E 's#://.*@#://#' <<<"${push_urls[0]}")) isn't $repo on github.com") ;;
 esac
 shopt -u nocasematch
 
