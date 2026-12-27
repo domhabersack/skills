@@ -104,7 +104,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
     | ([range($ls | length) | select($ls[.] | test("\\S"))] | last) as $i
     | if $i == null or ($ls[:$i] | fence_open) != null then ""
       else $ls[$i] as $l
-      | if $l | test("^ {0,3}<!-- ") then $l | ltrimstr(" ") | ltrimstr(" ") | ltrimstr(" ")
+      | if $l | test("^ {0,3}<!-- ") then $l | sub("^ +"; "")
         elif ($i == 0 or ($ls[$i - 1] | test("\\S") | not))
           and ($l | test("^Fixed in [0-9a-f]{7,40}\\. <!-- babysit-pr: answered [^>]* -->\\s*$"))
         then "<!-- " + ($l | split("<!-- ") | last)
