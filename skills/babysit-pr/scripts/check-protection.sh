@@ -173,12 +173,15 @@ done < <(git remote get-url --push --all origin 2>/dev/null || true)
 if [[ ${#push_urls[@]} -gt 1 ]]; then
   missing+=("git push from this clone to $repo only: origin has ${#push_urls[@]} push URLs, and git pushes to each; keep one")
 fi
+# GitHub matches owner and repository names in any case.
+shopt -s nocasematch
 case "${push_urls[0]:-}" in
   "git@github.com:$repo" | "git@github.com:$repo.git" | "ssh://git@github.com/$repo" | "ssh://git@github.com/$repo.git") ;;
   "https://github.com/$repo" | "https://github.com/$repo.git") ;;
   "") missing+=("git push from this clone to $repo only: the clone has no origin remote") ;;
   *) missing+=("git push from this clone to $repo only: origin ($(sed -E 's#://[^/@]*@#://#' <<<"${push_urls[0]}")) isn't $repo on github.com") ;;
 esac
+shopt -u nocasematch
 
 [[ "$auto_merge" == false ]] ||
   missing+=("auto-merge turned off in the repository settings, so an approval doesn't merge for the agent")
