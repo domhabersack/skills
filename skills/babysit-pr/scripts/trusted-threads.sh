@@ -66,7 +66,29 @@ paginate() {
   jq -s . "$tmp/$1.jsonl" >"$tmp/$1.json"
 }
 
-paginate reviewThreads 'id isResolved resolvedBy { login } path line comments(first: 100) { nodes { author { login } body url } }'
+paginate reviewThreads 'id isResolved resolvedBy { login } path line comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { author { login } body url } }'
+
+# A thread's comments come 100 to a page too, so each longer thread is read
+# to its last page, and its comments joined into one list.
+thread_query='query($id: ID!, $after: String) { node(id: $id) { ... on PullRequestReviewThread {
+  comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { author { login } body url } } } } }'
+while read -r id after; do
+  : >"$tmp/more.jsonl"
+  while :; do
+    gh api graphql -f query="$thread_query" -f id="$id" -f after="$after" >"$tmp/page.json"
+    jq -c '.data.node.comments.nodes // [] | .[]' "$tmp/page.json" >>"$tmp/more.jsonl"
+    [[ "$(jq -r '.data.node.comments.pageInfo.hasNextPage // false' "$tmp/page.json")" == true ]] || break
+    next="$(jq -r '.data.node.comments.pageInfo.endCursor // empty' "$tmp/page.json")"
+    if [[ -z "$next" || "$next" == "$after" ]]; then
+      echo "trusted-threads: GitHub returned the same page of thread $id twice" >&2
+      exit 1
+    fi
+    after="$next"
+  done
+  jq --arg id "$id" --slurpfile more "$tmp/more.jsonl" \
+    'map(if .id == $id then .comments.nodes += $more else . end)' "$tmp/reviewThreads.json" >"$tmp/joined.json"
+  mv "$tmp/joined.json" "$tmp/reviewThreads.json"
+done < <(jq -r '.[] | select(.comments.pageInfo.hasNextPage == true) | "\(.id) \(.comments.pageInfo.endCursor)"' "$tmp/reviewThreads.json")
 paginate reviews 'author { login } state body url submittedAt'
 paginate comments 'author { login } body url createdAt'
 
