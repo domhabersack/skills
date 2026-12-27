@@ -801,6 +801,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: `skills/babysit-pr/scripts/verify-local.sh:88` (refs of the run's own) and `:101` (reading the list from the base); `tests/babysit-pr/verify-local.test.sh:47` (`setup`)
     - Conventions: macOS bash 3.2 and jq 1.6+; the fake `sleep` keeps the wait tests fast
     - Commit: `feat(babysit-pr): push only what passed the repository's checks`
+    - As built: two cases the spec doesn't list. The `review-change` and `local-verification` statuses aren't counted or waited for, since they are this plugin's reports and not checks the agent fixes. The commands run at the repository's root, wherever the script is called from.
 114. Answer items with one script (R23).
     - Test first: `tests/babysit-pr/reply.test.sh` (new), a case for each one the spec lists, with the real `trusted-threads.sh` over a fake `gh`.
     - Files: `skills/babysit-pr/scripts/reply.sh` (new), `tests/babysit-pr/reply.test.sh` (new)
