@@ -818,6 +818,41 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description
     - Commit: none
 
+117. A request added to a thread while the agent works stays on the list (thirtieth review; R2, R3, R23).
+    - Test first: `tests/babysit-pr/reply.test.sh` "a request that arrives while the agent works". The cases for the reopened thread name it by its newest comment, since that is the behavior that changes.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (a thread's `url` is its last comment from a write user other than this account, and `reply_to` is its first comment's ID, which GitHub's reply call needs), `skills/babysit-pr/scripts/reply.sh`, `tests/babysit-pr/reply.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:112` (`fixed_by_me`)
+    - Commit: `test(babysit-pr): reproduce …`, then `fix(babysit-pr): …`, as for steps 118 to 122 and 124
+118. `reply.sh` refuses a text that hides its own answered marker (R23).
+    - Test first: `tests/babysit-pr/reply.test.sh` "a question that hides its marker", with an open fence, a fence closed by too few backticks, and a text that starts like `verify-local.sh`'s comment.
+    - Files: `skills/babysit-pr/scripts/markers.jq` (new, `fence_open` and `tail_marker` moved from `trusted-threads.sh`, so both scripts read a marker the same way), `skills/babysit-pr/scripts/trusted-threads.sh`, `skills/babysit-pr/scripts/reply.sh`, `tests/babysit-pr/reply.test.sh`
+119. `reply.sh` refuses a change request with no text, which only a push closes.
+    - Test first: `tests/babysit-pr/reply.test.sh` "a change request with no text"
+    - Files: `skills/babysit-pr/scripts/reply.sh`, `tests/babysit-pr/reply.test.sh`
+120. `push-fix.sh` counts each check's failures under its own name (R5, R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh`: a check that passes for one event and fails for the other, a check named like a command, a command with a backslash, and names the locale sorts as equal, both ways.
+    - Files: `skills/babysit-pr/scripts/push-fix.sh`, `tests/babysit-pr/push-fix.test.sh`
+    - Conventions: names compare as bytes (`LC_ALL=C`), only for these calls, so the repository's commands keep the caller's locale
+121. Files the commands leave behind don't block the next run (R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh` "a command that leaves a file", when it passes and when it fails
+    - Files: `skills/babysit-pr/scripts/push-fix.sh`, `tests/babysit-pr/push-fix.test.sh`
+122. The wait gives late checks a minute, and ends within the agent's 10-minute timeout (R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh` "a quick check reported before the rest" and "commands that used up the time"
+    - Files: `skills/babysit-pr/scripts/push-fix.sh` (the 8 minutes count from the script's start), `tests/babysit-pr/push-fix.test.sh`
+123. One reader for `.claude/checks` and `.claude/before-merging`, so a placeholder in either refuses (R14, R16, R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh` "a placeholder". The symlink case expects the reader's message.
+    - Files: `skills/babysit-pr/scripts/read-commands.sh` (new, moved from `verify-local.sh`), `skills/babysit-pr/scripts/verify-local.sh`, `skills/babysit-pr/scripts/push-fix.sh`, `tests/babysit-pr/push-fix.test.sh`
+    - Commit: `refactor(babysit-pr): …` for the move, then the test and the fix
+124. No part of a password in the origin URL is printed (R10).
+    - Test first: `tests/babysit-pr/check-protection.test.sh` "a password with an @ or a slash in the origin URL"
+    - Files: `skills/babysit-pr/scripts/check-protection.sh`, `tests/babysit-pr/check-protection.test.sh`
+125. The instructions match the scripts.
+    - Test first: none in `tests/`: the evals cover the instructions.
+    - Files: `skills/babysit-pr/SKILL.md` (the checks are read without this plugin's own statuses), `agents/pr-babysitter.md` (run `push-fix.sh` again after a timeout too)
+    - Commit: `fix(babysit-pr): …`
+
+After step 125, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 116, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 112, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
