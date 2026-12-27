@@ -91,13 +91,25 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   # review-change writes its tally and the agent its answered marker. A comment
   # that only mentions either is an ordinary comment. The comment verify-local.sh
   # posts is mostly command output, so one from a write user is never a marker.
-  def last_line: [split("\n")[] | select(test("\\S"))] | last // "";
-  # A marker counts only where it ends that line, and not on a line Markdown
-  # shows as code (four spaces or a tab of indent) or as a quote (">" after up
-  # to three spaces). Only the text from the last "<!-- " on is tested, so a
-  # long line costs no more than reading it.
-  def tail_marker: last_line as $l
-    | if ($l | test("^ {0,3}[^\\s>]")) and ($l | contains("<!-- ")) then "<!-- " + ($l | split("<!-- ") | last) else "" end;
+  # A marker counts only in two forms, never as part of what Markdown would
+  # render: its line is the marker alone after up to three spaces, or, for an
+  # answer, the agent one-line "Fixed in <sha>." form at the top of the comment
+  # or after a blank line. A fence opened above it and never closed makes it
+  # code. One pass over the lines, so a long comment costs no more than reading it.
+  def fence_open: reduce .[] as $x (null; . as $f
+      | if $f == null then ([$x | capture("^ {0,3}(?<f>`{3,}|~{3,})")] | .[0].f)
+        elif $x | test("^ {0,3}" + $f[:1] + "{\($f | length),}\\s*$") then null
+        else $f end);
+  def tail_marker: [split("\n")[] | rtrimstr("\r")] as $ls
+    | ([range($ls | length) | select($ls[.] | test("\\S"))] | last) as $i
+    | if $i == null or ($ls[:$i] | fence_open) != null then ""
+      else $ls[$i] as $l
+      | if $l | test("^ {0,3}<!-- ") then $l | ltrimstr(" ") | ltrimstr(" ") | ltrimstr(" ")
+        elif ($i == 0 or ($ls[$i - 1] | test("\\S") | not))
+          and ($l | test("^Fixed in [0-9a-f]{7,40}\\. <!-- babysit-pr: answered [^>]* -->\\s*$"))
+        then "<!-- " + ($l | split("<!-- ") | last)
+        else "" end
+      end;
   def marker: (.body // "") as $b | ($b | tail_marker) as $m
     | if (.author.login | ok) and ($b | startswith("## Local verification of")) then "local"
       elif $m | test("^<!-- review-change: \\{.*\\} -->\\s*$") then "verdict"
