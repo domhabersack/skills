@@ -297,6 +297,17 @@ setup "$dir/redirect"
 run
 [[ $code == 0 ]] || fail "a command with < and > redirections is not a placeholder, got $code: $out"
 
+# A redirection in from one file and out to another, with no space after the
+# <, is a command too, not a <...> placeholder (R16).
+for command in 'wc -l <change.txt >"$MARK"' 'sort <change.txt >"$MARK"'; do
+  name="redirections without spaces: $command"
+  commands "$dir/redirect-tight" "$command"
+  setup "$dir/redirect-tight"
+  run
+  [[ $code == 0 ]] || fail "should run the command, got $code: $out"
+  [[ -e "$MARK" ]] || fail "should have run the command: $(cat "$CALLS")"
+done
+
 name="moved while fetching"
 setup "$dir/touch-mark"
 other="$(git -C "$dir/cases/$name/origin" rev-parse main)"
