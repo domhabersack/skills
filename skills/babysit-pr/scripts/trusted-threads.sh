@@ -92,7 +92,7 @@ while read -r id after; do
   mv "$tmp/joined.json" "$tmp/reviewThreads.json"
 done < <(jq -r '.[] | select(.comments.pageInfo.hasNextPage == true) | "\(.id) \(.comments.pageInfo.endCursor)"' "$tmp/reviewThreads.json")
 paginate reviews 'author { login } state body url submittedAt'
-paginate comments 'author { login } body url createdAt'
+paginate comments 'author { login } body url'
 paginate timelineItems '... on ReviewDismissedEvent { previousReviewState review { url } }' 'itemTypes: [REVIEW_DISMISSED_EVENT]'
 
 # Every login that wrote something, and whether it may be trusted. A 404 means
