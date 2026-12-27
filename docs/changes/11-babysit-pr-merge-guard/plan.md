@@ -663,6 +663,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:99` (`tail_marker`, which becomes a pass over the comment's lines: the last non-blank line, whether a fence above it is still open, and the two forms); the verdict and answer patterns, the tally and the answered URLs keep reading from it
     - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+; no apostrophe in the jq program; linear in the comment's length
     - Commits: `test(babysit-pr): reproduce markers read from quotes and open fences`, `fix(babysit-pr): read a marker only in its two forms`
+    - As built: the code simplifier's `b68e567` trims the marker's indent with one `sub("^ +"; "")` instead of three `ltrimstr(" ")`; the `^ {0,3}<!-- ` test before it bounds the indent, so the result is the same.
 89. Put every answer's marker on its own last line.
     - Test first: none: no behavior change.
     - Files: `agents/pr-babysitter.md` (a question ends with the marker on its own last line, as a fix does), `skills/babysit-pr/scripts/trusted-threads.sh` (header)
@@ -671,6 +672,23 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: no behavior change.
     - Files: the PR description: Risks gains the accepted marker risk, the `trusted-threads.sh` Changes bullet names the two forms, the live-run notes list step 88's fix, and the twenty-fourth-review section.
     - Commit: none
+
+91. Keep the fence pass linear, and read inline code as no fence (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-fifth review's two Tests to add: "a stranger's comments with a long fence should be listed" (four comments of 32,768 backticks over 32,767 blank lines, read in under 5 seconds) and "a question after an inline triple-backtick span should answer the comment".
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:99` (`fence_open`, whose state becomes `{c, n}`, the fence character and length taken once when it opens; a closing line is matched by `^ {0,3}(?<c>`+|~+)\s*$` and compared with them; an opener is `^ {0,3}(?:(?<b>`{3,})[^`]*|(?<t>~{3,}).*)$`)
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+; no apostrophe in the jq program
+    - Commits: `test(babysit-pr): reproduce a long fence stalling the comment pass`, `fix(babysit-pr): keep the fence pass linear and skip inline code`
+92. Describe the two marker forms where an answer is named.
+    - Test first: none: no behavior change.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (header), `skills/babysit-pr/SKILL.md` (step 2's description of an answer)
+    - Commit: `docs(babysit-pr): name both answer forms`
+93. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: AC5's note says the agent's reply wording and check wait are instruction-only, with no eval; the `trusted-threads.sh` Changes bullet says the one-line form counts at the top or after a blank line; the live-run notes list step 91's fix; and the twenty-fifth-review section.
+    - Commit: none
+
+After step 93, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 90, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
