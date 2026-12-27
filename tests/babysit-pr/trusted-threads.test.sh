@@ -558,3 +558,41 @@ act '[.act[] | select(.kind == "comment" and .url == "https://x/fence-tally")] |
   "a write user's reply ending in a tally inside an unclosed fence should be acted on"
 act '[.act[] | select(.kind == "verdict" and .url == "https://x/verdict")] | length == 1' \
   "a tally inside an unclosed fence should not replace the head's changes-requested verdict"
+
+# A fence costs no more than the lines it spans: a stranger's comments that
+# open a long fence above many blank lines are each read in one pass.
+fence="$(printf '%32768s' '' | tr ' ' '`')"
+jq -n --arg fence "$fence" '{data: {repository: {pullRequest: {
+  headRefOid: "abc123",
+  commits: {nodes: [{commit: {committedDate: "2026-01-02T00:00:00Z"}}]},
+  reviewThreads: {nodes: []}, reviews: {nodes: []},
+  comments: {nodes: [range(4) as $i | {author: {login: "visitor"},
+    body: ($fence + ("\n" * 32767) + "x"), url: "https://x/fence\($i)",
+    createdAt: "2026-01-03T00:00:0\($i)Z"}]}}}}}' >"$GRAPHQL"
+start="$(date +%s)"
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+(($(date +%s) - start < 5)) || fail "four stranger comments with a long fence took $(($(date +%s) - start)) seconds"
+act '[.not_acted_on[] | select(.url | startswith("https://x/fence"))] | length == 4' \
+  "a stranger's comments with a long fence should be listed"
+
+# A line that opens with three backticks and closes them on the same line is
+# inline code, not a fence, since a backtick fence's info string can't hold a
+# backtick: the agent's question after it still ends in its marker.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-02T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": []},
+  "comments": {"nodes": [
+    {"author": {"login": "owner"}, "body": "Please rename the helper.", "url": "https://x/ask", "createdAt": "2026-01-03T00:00:00Z"},
+    {"author": {"login": "owner"}, "body": "```fooBar``` is taken, so I kept the name.\n\nShould I pick another?\n\n<!-- babysit-pr: answered https://x/ask -->", "url": "https://x/question", "createdAt": "2026-01-04T00:00:00Z"}]}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.url == "https://x/ask")] | length == 0' \
+  "a question after an inline triple-backtick span should answer the comment"
+act '[.act[] | select(.url == "https://x/question")] | length == 0' \
+  "the agent's question after an inline triple-backtick span should not come back as a request"
