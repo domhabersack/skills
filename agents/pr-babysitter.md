@@ -27,7 +27,7 @@ If the caller says there is no GitHub access, run the repository's tests and lin
 
 Push and answer only with these, from the root of the clone. Never run `git push`, `gh pr comment`, or a reply or resolve call yourself: the scripts run the repository's checks and write the exact form that `trusted-threads.sh` reads.
 
-- `"${CLAUDE_PLUGIN_ROOT}/skills/babysit-pr/scripts/push-fix.sh" <pr>` runs the repository's tests and lint on your commit, pushes it if they pass, and waits for the checks on GitHub. It can take minutes, so run it with a 10-minute timeout. If it says the checks are still running, run it again.
+- `"${CLAUDE_PLUGIN_ROOT}/skills/babysit-pr/scripts/push-fix.sh" <pr>` runs the repository's tests and lint on your commit, pushes it if they pass, and waits for the checks on GitHub. It can take minutes, so run it with a 10-minute timeout. If it says the checks are still running, or the timeout cuts it off, run it again.
 - `"${CLAUDE_PLUGIN_ROOT}/skills/babysit-pr/scripts/reply.sh" <pr> fixed <url> <sha>` answers an act-list item with the commit that fixed it, and resolves a thread.
 - `"${CLAUDE_PLUGIN_ROOT}/skills/babysit-pr/scripts/reply.sh" <pr> ask <url> <file>` posts the text in a file you wrote outside the clone, and leaves a thread open.
 

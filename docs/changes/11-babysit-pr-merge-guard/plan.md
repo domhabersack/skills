@@ -11,6 +11,8 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - `skills/babysit-pr/scripts/verify-local.sh` (new)
 - `skills/babysit-pr/scripts/push-fix.sh` (new)
 - `skills/babysit-pr/scripts/reply.sh` (new)
+- `skills/babysit-pr/scripts/markers.jq` (new)
+- `skills/babysit-pr/scripts/read-commands.sh` (new)
 - `skills/babysit-pr/SKILL.md` (new)
 - `agents/pr-babysitter.md` (new)
 - `tests/babysit-pr/check-protection.test.sh` (new)
@@ -836,6 +838,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
 121. Files the commands leave behind don't block the next run (R22).
     - Test first: `tests/babysit-pr/push-fix.test.sh` "a command that leaves a file", when it passes and when it fails
     - Files: `skills/babysit-pr/scripts/push-fix.sh`, `tests/babysit-pr/push-fix.test.sh`
+    - As built: a second test and fix keep the list of left files with the working tree, not the PR, since another PR's run finds the same files.
 122. The wait gives late checks a minute, and ends within the agent's 10-minute timeout (R22).
     - Test first: `tests/babysit-pr/push-fix.test.sh` "a quick check reported before the rest" and "commands that used up the time"
     - Files: `skills/babysit-pr/scripts/push-fix.sh` (the 8 minutes count from the script's start), `tests/babysit-pr/push-fix.test.sh`
