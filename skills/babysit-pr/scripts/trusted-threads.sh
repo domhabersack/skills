@@ -87,19 +87,23 @@ done < <(jq -rn --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/revi
 jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   --slurpfile t "$tmp/reviewThreads.json" --slurpfile r "$tmp/reviews.json" --slurpfile c "$tmp/comments.json" '
   def ok: . as $l | $l != null and ($trusted | index($l) != null);
-  # A verdict ends in its tally, as review-change writes it; a comment that
-  # only mentions one is an ordinary comment.
-  def last_line: sub("\\s+$"; "") | split("\n") | last;
-  def verdict_marker: last_line | test("^<!-- review-change: \\{.*\\} -->$");
-  def answer_marker: contains("<!-- babysit-pr");
-  # The comment verify-local.sh posts is mostly command output: no markers in it count.
-  def local_verification: startswith("## Local verification of");
+  # Each PR comment is classified once, by its last non-blank line, where
+  # review-change writes its tally and the agent its answered marker. A comment
+  # that only mentions either is an ordinary comment. The comment verify-local.sh
+  # posts is mostly command output, so one from a write user is never a marker.
+  def last_line: [split("\n")[] | select(test("\\S"))] | last // "";
+  def marker: (.body // "") as $b | ($b | last_line) as $l
+    | if (.author.login | ok) and ($b | startswith("## Local verification of")) then "local"
+      elif $l | test("^\\s*<!-- review-change: \\{.*\\} -->\\s*$") then "verdict"
+      elif $l | test("^\\s*<!-- babysit-pr: answered [^>]* -->\\s*$") then "answer"
+      else "none" end;
   $head[0].data.repository.pullRequest as $pr
   | ($pr.commits.nodes[0].commit.committedDate // "") as $pushed
   | [$t[0][] | select(.isResolved | not)] as $threads
+  | [$c[0][] | .marker = marker] as $comments
   # URLs a write user answered with `<!-- babysit-pr: answered <url>... -->`.
-  | [$c[0][] | select((.author.login | ok) and (.body | answer_marker) and (.body | local_verification | not))
-      | .body | scan("<!-- babysit-pr: answered ([^>]*?) -->") | .[0] | splits("\\s+") | select(. != "")] as $answered
+  | [$comments[] | select((.author.login | ok) and .marker == "answer")
+      | .body | last_line | capture("<!-- babysit-pr: answered (?<u>[^>]*?) -->").u | splits("\\s+") | select(. != "")] as $answered
   # Each reviewer'"'"'s latest approval supersedes their earlier reviews.
   | ([$r[0][] | select(.state == "APPROVED" and .author != null)] | group_by(.author.login)
       | map({key: .[0].author.login, value: (map(.submittedAt) | max)}) | from_entries) as $approved_at
@@ -111,10 +115,8 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
     | group_by(.author.login) | map(max_by(.submittedAt)) | map(select(.state == "CHANGES_REQUESTED" and (.author.login | ok))) as $requests
   # A change request with no body has nothing to answer: a push closes it.
   | [$requests[] | select((.body // "") == "" and .submittedAt > $pushed)] as $new_bare_requests
-  | [$c[0][] | select(.author.login | ok)
-      | select((.body | verdict_marker) or (.body | answer_marker) or (.body | local_verification) | not)
-      | select(.url | IN($answered[]) | not)] as $open_comments
-  | [$c[0][] | select((.body | verdict_marker) and (.body | local_verification | not))
+  | [$comments[] | select((.author.login | ok) and .marker == "none" and (.url | IN($answered[]) | not))] as $open_comments
+  | [$comments[] | select(.marker == "verdict")
       | .tally = (try (.body | last_line | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
   | {
       act: (
@@ -137,7 +139,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
         + [$r[0][] | select((.author.login | ok | not) and (.url | IN($answered[]) | not)
             and (.state == "CHANGES_REQUESTED" or (.state != "DISMISSED" and (.body // "") != "")))
             | {kind: "review", author: .author.login, url}]
-        + [$c[0][] | select((.author.login | ok | not) and (.url | IN($answered[]) | not) and (.body | verdict_marker | not))
+        + [$comments[] | select((.author.login | ok | not) and (.url | IN($answered[]) | not) and .marker != "verdict")
             | {kind: "comment", author: .author.login, url}]
         + [$verdicts[] | select(.author.login | ok | not) | {kind: "verdict", author: .author.login, url}]
       ),
