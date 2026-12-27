@@ -299,6 +299,15 @@ echo '{"id": 1}' >"$FIX/ruleset-1.json"
 run
 [[ $code == 1 && "$out" == *"couldn't read"* ]] || fail "should refuse and say so, got $code: $out"
 
+# R10: a bypass value of the wrong type is unreadable, not a bypass mode.
+for value in true 5; do
+  name="a current_user_can_bypass of $value"
+  protected
+  echo "{\"id\": 1, \"current_user_can_bypass\": $value}" >"$FIX/ruleset-1.json"
+  run
+  [[ $code == 1 && "$out" == *"couldn't read whether"* ]] || fail "should say it couldn't read the bypass, got $code: $out"
+done
+
 for fixture in user repo ruleset-1; do
   name="a $fixture response of the wrong JSON type"
   protected
