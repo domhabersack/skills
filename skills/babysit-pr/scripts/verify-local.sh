@@ -142,7 +142,9 @@ fi
 for command in "${commands[@]}"; do
   if [[ "$command" == none && ${#commands[@]} != 1 ]]; then
     refuse "none in $file on $base must be its only line"
-  elif [[ "$command" =~ \<[A-Za-z][^\<\>]*\> ]]; then
+  # A placeholder ends on a character that isn't a space; a < and a later >
+  # with a space before it are redirections.
+  elif [[ "$command" =~ \<[A-Za-z]([^\<\>]*[^\<\>[:space:]])?\> ]]; then
     refuse "placeholder in before-merge command: $command"
   fi
 done
