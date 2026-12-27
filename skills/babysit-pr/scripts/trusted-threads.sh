@@ -92,10 +92,15 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   # that only mentions either is an ordinary comment. The comment verify-local.sh
   # posts is mostly command output, so one from a write user is never a marker.
   def last_line: [split("\n")[] | select(test("\\S"))] | last // "";
-  def marker: (.body // "") as $b | ($b | last_line) as $l
+  # A marker counts only where it ends that line, and not on an indented line,
+  # which Markdown shows as quoted code. Only the text from the last "<!-- " on
+  # is tested, so a long line costs no more than reading it.
+  def tail_marker: last_line as $l
+    | if ($l | test("^\\S")) and ($l | contains("<!-- ")) then "<!-- " + ($l | split("<!-- ") | last) else "" end;
+  def marker: (.body // "") as $b | ($b | tail_marker) as $m
     | if (.author.login | ok) and ($b | startswith("## Local verification of")) then "local"
-      elif $l | test("^\\s*<!-- review-change: \\{.*\\} -->\\s*$") then "verdict"
-      elif $l | test("^\\s*<!-- babysit-pr: answered [^>]* -->\\s*$") then "answer"
+      elif $m | test("^<!-- review-change: \\{.*\\} -->\\s*$") then "verdict"
+      elif $m | test("^<!-- babysit-pr: answered [^>]* -->\\s*$") then "answer"
       else "none" end;
   $head[0].data.repository.pullRequest as $pr
   | ($pr.commits.nodes[0].commit.committedDate // "") as $pushed
@@ -103,7 +108,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   | [$c[0][] | .marker = marker] as $comments
   # URLs a write user answered with `<!-- babysit-pr: answered <url>... -->`.
   | [$comments[] | select((.author.login | ok) and .marker == "answer")
-      | .body | last_line | capture("<!-- babysit-pr: answered (?<u>[^>]*?) -->").u | splits("\\s+") | select(. != "")] as $answered
+      | .body | tail_marker | capture("<!-- babysit-pr: answered (?<u>[^>]*?) -->").u | splits("\\s+") | select(. != "")] as $answered
   # Each reviewer'"'"'s latest approval supersedes their earlier reviews.
   | ([$r[0][] | select(.state == "APPROVED" and .author != null)] | group_by(.author.login)
       | map({key: .[0].author.login, value: (map(.submittedAt) | max)}) | from_entries) as $approved_at
@@ -117,7 +122,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
   | [$requests[] | select((.body // "") == "" and .submittedAt > $pushed)] as $new_bare_requests
   | [$comments[] | select((.author.login | ok) and .marker == "none" and (.url | IN($answered[]) | not))] as $open_comments
   | [$comments[] | select(.marker == "verdict")
-      | .tally = (try (.body | last_line | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
+      | .tally = (try (.body | tail_marker | capture("<!-- review-change: (?<t>\\{.*\\}) -->").t | fromjson) catch null)] as $verdicts
   | {
       act: (
         [$threads[] | select(.comments.nodes[0].author.login | ok)
@@ -141,7 +146,7 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
             | {kind: "review", author: .author.login, url}]
         + [$comments[] | select((.author.login | ok | not) and (.url | IN($answered[]) | not) and .marker != "verdict")
             | {kind: "comment", author: .author.login, url}]
-        + [$verdicts[] | select(.author.login | ok | not) | {kind: "verdict", author: .author.login, url}]
+        + [$verdicts[] | select((.author.login | ok | not) and (.url | IN($answered[]) | not)) | {kind: "verdict", author: .author.login, url}]
       ),
       changes_requested: ($requests | length > 0)
     }'
