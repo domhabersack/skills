@@ -311,6 +311,62 @@ setup
 run --start 7
 refused "can't find .claude/checks on main"
 
+name="a check that passes for one event and fails for the other"
+setup true
+checks '{"name": "test", "workflow": "ci", "event": "push", "bucket": "pass", "link": "https://x/1"},{"name": "test", "workflow": "ci", "event": "pull_request", "bucket": "fail", "link": "https://x/2"}'
+run 7
+fix two
+run 7
+fix three
+run 7
+[[ $code == 3 && "$out" == *stop* ]] || fail "the third failing commit should stop, got $code: $out"
+
+name="a check named like a command that passes"
+setup true
+checks '{"name": "true", "workflow": "", "bucket": "fail", "link": "https://x/1"}'
+run 7
+fix two
+run 7
+fix three
+run 7
+[[ $code == 3 && "$out" == *stop* ]] || fail "the third failing commit should stop, got $code: $out"
+
+name="a command with a backslash that passes in between"
+setup 'tail -n 1 file | tr -d "\n" | grep -qv bad'
+for text in "bad 1" "bad 2"; do
+  fix "$text"
+  run 7
+  [[ $code == 1 ]] || fail "'$text' should fail, got $code: $out"
+done
+fix ok
+run 7
+[[ $code == 0 ]] || fail "should be green, got $code: $out"
+fix "bad 3"
+run 7
+[[ $code == 1 ]] || fail "a pass should reset the command's count, got $code: $out"
+
+name="check names the locale sorts as equal"
+(
+  export LC_ALL=en_US.UTF-8
+  setup true
+  checks "$(check 单元测试 fail),$(check 集成测试 fail),$(check 代码检查 fail)"
+  run 7
+  [[ $code == 1 ]] || fail "one failing commit should not stop, got $code: $out"
+)
+
+name="a pass of another name the locale sorts as equal"
+(
+  export LC_ALL=en_US.UTF-8
+  setup true
+  checks "$(check "test (🐧)" pass),$(check "test (🍎)" fail)"
+  for text in two three; do
+    run 7
+    fix "$text"
+  done
+  run 7
+  [[ $code == 3 ]] || fail "the third failing commit should stop, got $code: $out"
+)
+
 name="usage"
 setup true
 for args in "" "x" "7 8" "--start"; do
