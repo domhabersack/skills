@@ -65,11 +65,9 @@ while IFS= read -r command || [[ -n "$command" ]]; do
   [[ -z "$trimmed" || "$trimmed" == "#"* ]] || commands+=("$command")
 done < <(git show "$base_ref:$file")
 [[ ${#commands[@]} -gt 0 ]] || refuse "nothing in $file on $base; write none if there are no checks."
-if [[ ${#commands[@]} -gt 1 ]]; then
-  for command in "${commands[@]}"; do
-    [[ "$command" != none ]] || refuse "none in $file on $base must be its only line."
-  done
-fi
+for command in "${commands[@]}"; do
+  [[ "$command" != none || ${#commands[@]} == 1 ]] || refuse "none in $file on $base must be its only line."
+done
 
 # failed holds a "<commit> <check>" line per failure, and passed the commit
 # that passed the commands with the version of the file they came from.
@@ -163,8 +161,9 @@ fi
 
 name='(if (.workflow // "") == "" then "" else .workflow + "/" end) + .name'
 while IFS= read -r check; do record_pass "$check"; done < <(jq -r ".[] | select(.bucket == \"pass\") | $name" <<<"$checks")
-while IFS= read -r check; do record_failure "$check"; done < <(jq -r ".[] | select(.bucket == \"fail\" or .bucket == \"cancel\") | $name" <<<"$checks")
-failing="$(jq -r ".[] | select(.bucket == \"fail\" or .bucket == \"cancel\") | \"  \" + $name + \": \" + .link" <<<"$checks")"
+not_passed='.[] | select(.bucket == "fail" or .bucket == "cancel")'
+while IFS= read -r check; do record_failure "$check"; done < <(jq -r "$not_passed | $name" <<<"$checks")
+failing="$(jq -r "$not_passed | \"  \" + $name + \": \" + .link" <<<"$checks")"
 if [[ -z "$failing" ]]; then
   echo "green: every command and every check on GitHub passed."
   exit 0
