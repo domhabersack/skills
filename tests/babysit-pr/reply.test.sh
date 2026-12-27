@@ -100,14 +100,15 @@ refused() {
 question="$dir/question.md"
 printf 'The step catches real errors.\n\nDo you still want it gone?\n' >"$question"
 
-for thread in "T_open 11" "T_again 21"; do
-  name="fixed, thread ${thread% *}"
-  url="https://x/7#discussion_r${thread#* }"
+for thread in "T_open 11 11" "T_again 23 21"; do
+  read -r id last first <<<"$thread"
+  name="fixed, thread $id"
+  url="https://x/7#discussion_r$last"
   setup
   on_act "$url" || fail "should start on the act list"
   run 7 fixed "$url" 1234567
-  [[ $code == 0 && "$(last_reply "${thread% *}")" == "Fixed in 1234567." ]] || fail "should reply, got $code: $out"
-  [[ "$(cat "$CALLS")" == "reply ${thread#* }"$'\n'"resolve ${thread% *}" ]] || fail "should reply, then resolve: $(cat "$CALLS")"
+  [[ $code == 0 && "$(last_reply "$id")" == "Fixed in 1234567." ]] || fail "should reply, got $code: $out"
+  [[ "$(cat "$CALLS")" == "reply $first"$'\n'"resolve $id" ]] || fail "should reply, then resolve: $(cat "$CALLS")"
   ! on_act "$url" || fail "should leave the act list"
 done
 
@@ -134,14 +135,14 @@ on_act "https://x/7#discussion_r11" || fail "should stay on the act list"
 
 name="ask in a resolved thread"
 setup
-run 7 ask "https://x/7#discussion_r21" "$question"
+run 7 ask "https://x/7#discussion_r23" "$question"
 [[ $code == 0 && "$(cat "$CALLS")" == $'reply 21\nunresolve T_again' ]] || fail "should reopen the thread, got $code: $out, $(cat "$CALLS")"
-on_act "https://x/7#discussion_r21" || fail "should stay on the act list"
+on_act "https://x/7#discussion_r23" || fail "should stay on the act list"
 
 name="a question that starts like a fix"
 setup
 echo "Fixed in 1234567. Is that enough?" >"$dir/fixed.md"
-run 7 ask "https://x/7#discussion_r21" "$dir/fixed.md"
+run 7 ask "https://x/7#discussion_r23" "$dir/fixed.md"
 refused "starts like a fix reply"
 
 name="an empty question"
@@ -174,6 +175,17 @@ for sha in 7654321 9999999; do
   setup
   run 7 fixed "https://x/7#discussion_r11" "$sha"
   refused "isn't in PR #7"
+done
+
+name="a request that arrives while the agent works"
+for thread in "T_open 11" "T_again 23"; do
+  setup
+  jq --arg id "${thread% *}" '(.data.repository.pullRequest.reviewThreads.nodes[] | select(.id == $id).comments.nodes) += [
+    {"author": {"login": "owner"}, "body": "Also drop the old export.", "url": "https://x/7#discussion_r12"}]' "$PR_JSON" >"$PR_JSON.new"
+  mv "$PR_JSON.new" "$PR_JSON"
+  run 7 fixed "https://x/7#discussion_r${thread#* }" 1234567
+  refused "isn't on PR #7's act list"
+  on_act "https://x/7#discussion_r12" || fail "the later request should be on the act list"
 done
 
 name="usage"
