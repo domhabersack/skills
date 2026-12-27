@@ -638,3 +638,27 @@ act '[.act[] | select(.url == "https://x/ask")] | length == 0' \
   "a question after a fence that starts an ordered item should answer the comment"
 act '[.act[] | select(.url == "https://x/question")] | length == 0' \
   "the agent's question after a fence that starts an ordered item should not come back as a request"
+
+# check-protection.sh requires dismiss_stale_reviews_on_push, so GitHub
+# dismisses every approval when a commit is pushed after it, whoever pushes.
+# An approval that asks for something ("approve with nits") is then DISMISSED
+# though nobody answered or dismissed it by hand: a write user's must stay on
+# the act list, and a stranger's under not_acted_on, until a write user
+# answers it.
+cat >"$GRAPHQL" <<'JSON'
+{"data": {"repository": {"pullRequest": {
+  "headRefOid": "abc123",
+  "commits": {"nodes": [{"commit": {"committedDate": "2026-01-05T00:00:00Z"}}]},
+  "reviewThreads": {"nodes": []},
+  "reviews": {"nodes": [
+    {"author": {"login": "owner"}, "state": "DISMISSED", "body": "Looks good. Before merging, add a CHANGELOG entry.", "url": "https://x/stale-owner", "submittedAt": "2026-01-04T00:00:00Z"},
+    {"author": {"login": "visitor"}, "state": "DISMISSED", "body": "LGTM, but this leaks the token in the log.", "url": "https://x/stale-visitor", "submittedAt": "2026-01-04T00:00:00Z"}]},
+  "comments": {"nodes": []}
+}}}}
+JSON
+run octocat/hello 7
+[[ $code == 0 ]] || fail "should succeed: $(cat "$dir/stderr")"
+act '[.act[] | select(.kind == "review" and .url == "https://x/stale-owner")] | length == 1' \
+  "a write user's approval with a request, dismissed by a later push, should be acted on"
+act '[.not_acted_on[] | select(.kind == "review" and .url == "https://x/stale-visitor" and .author == "visitor")] | length == 1' \
+  "a stranger's approval with text, dismissed by a later push, should be listed as not acted on (R2)"
