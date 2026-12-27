@@ -163,6 +163,9 @@ jq -n --argjson trusted "$trusted" --slurpfile head "$tmp/head.json" \
       not_acted_on: (
         [$threads[] | select(.comments.nodes[0].author.login | ok | not)
           | {kind: "thread", author: .comments.nodes[0].author.login, url: .comments.nodes[0].url}]
+        # A stranger'"'"'s reply in a write user'"'"'s thread stays out of its body.
+        + [$threads[] | select(.comments.nodes[0].author.login | ok) | .comments.nodes[1:][]
+            | select(.author.login | ok | not) | {kind: "thread", author: .author.login, url}]
         + [$r[0][] | select((.author.login | ok | not) and (.url | IN($answered[]) | not)
             and (.state == "CHANGES_REQUESTED" or (.body // "") != ""))
             | {kind: "review", author: .author.login, url}]
