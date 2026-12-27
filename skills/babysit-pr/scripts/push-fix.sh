@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Pushes the fix committed at HEAD to a pull request's branch, once it passed
+# the commands in .claude/checks on the PR's base branch, then waits for the
+# checks on GitHub. It counts the commits each check failed on until that
+# check passes, and stops at 3. A run cut short resumes: a commit that passed
+# the commands doesn't run them again.
+#
+# Usage: push-fix.sh <pr>           (from the clone, with nothing uncommitted)
+#        push-fix.sh --start <pr>   prints the commands and resets the counts,
+#                                   and runs and pushes nothing
+# Exit codes: 0 green, 1 refused or a check failed, 2 usage error, 3 stop: a
+#             check failed on 3 commits, 4 checks still running, run it again.
+set -euo pipefail
+
+usage() {
+  sed -n '2,13s/^# \{0,1\}//p' "$0" >&2
+  exit 2
+}
+refuse() {
+  echo "refused: $1"
+  exit 1
+}
+
+start=no
+if [[ "${1:-}" == --start ]]; then
+  start=yes
+  shift
+fi
+[[ $# == 1 && "$1" =~ ^[0-9]+$ ]] || usage
+pr="$1"
+
+"$(dirname "$0")/trusted-pr.sh" "$pr" || exit 1
+view="$(gh pr view "$pr" --json state,headRefName,baseRefName,headRefOid)"
+head="$(jq -r .headRefName <<<"$view")"
+base="$(jq -r .baseRefName <<<"$view")"
+[[ "$(jq -r .state <<<"$view")" == OPEN ]] || refuse "PR #$pr isn't open."
+default="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
+[[ "$head" != "$default" && "$head" != "$base" ]] ||
+  refuse "PR #$pr's head is $head, and this script never pushes to a default or base branch."
+
+# Fetched into refs of this run's own, whatever the clone's refspec covers.
+base_ref="refs/push-fix/$pr-$$-base"
+head_ref="refs/push-fix/$pr-$$-head"
+output="$(mktemp)"
+cleanup() {
+  git update-ref -d "$base_ref" 2>/dev/null || true
+  git update-ref -d "$head_ref" 2>/dev/null || true
+  rm -f "$output"
+}
+trap cleanup EXIT
+git fetch -q origin "+refs/heads/$base:$base_ref" "+refs/heads/$head:$head_ref"
+
+# The same form as .claude/before-merging. It comes from the base, so a PR
+# can't weaken its own checks.
+file=.claude/checks
+mode="$(git ls-tree --full-tree "$base_ref" -- "$file" | cut -c1-6)"
+[[ "$mode" == 100644 || "$mode" == 100755 ]] ||
+  refuse "can't find $file on $base; add a file with one command per line, or none in it."
+if [[ "$(git show "$base_ref:$file" | LC_ALL=C tr -d '\n -~' | wc -c)" -gt 0 ]]; then
+  refuse "can't read $file on $base: only printable ASCII and line feeds are allowed."
+fi
+commands=()
+while IFS= read -r command || [[ -n "$command" ]]; do
+  trimmed="${command#"${command%%[! ]*}"}"
+  [[ -z "$trimmed" || "$trimmed" == "#"* ]] || commands+=("$command")
+done < <(git show "$base_ref:$file")
+[[ ${#commands[@]} -gt 0 ]] || refuse "nothing in $file on $base; write none if there are no checks."
+if [[ ${#commands[@]} -gt 1 ]]; then
+  for command in "${commands[@]}"; do
+    [[ "$command" != none ]] || refuse "none in $file on $base must be its only line."
+  done
+fi
+
+# failed holds a "<commit> <check>" line per failure, and passed the commit
+# that passed the commands with the version of the file they came from.
+state="$(cd "$(git rev-parse --git-common-dir)" && pwd)/babysit-pr/$pr"
+mkdir -p "$state"
+if [[ $start == yes ]]; then
+  : >"$state/failed"
+  echo "push-fix.sh runs these commands from $file on $base before each push:"
+  printf '  %s\n' "${commands[@]}"
+  exit 0
+fi
+touch "$state/failed"
+
+stop_after_three() {
+  local stuck
+  stuck="$(cut -d' ' -f2- "$state/failed" | sort | uniq -c | awk '$1 >= 3 { sub(/^ *[0-9]+ /, ""); print "  " $0 }')"
+  [[ -n "$stuck" ]] || return 0
+  echo "stop: failed on 3 commits, so report it as blocked and push nothing more:"
+  echo "$stuck"
+  exit 3
+}
+record_failure() { grep -qxF -- "$sha $1" "$state/failed" || echo "$sha $1" >>"$state/failed"; }
+record_pass() {
+  awk -v name="$1" '{ line = $0; sub(/^[^ ]* /, ""); if ($0 != name) print line }' "$state/failed" >"$state/failed.new"
+  mv "$state/failed.new" "$state/failed"
+}
+stop_after_three
+
+sha="$(git rev-parse HEAD)"
+[[ -z "$(git status --porcelain)" ]] ||
+  refuse "the clone has uncommitted changes, so the commands would test something other than the commit. Commit them, or move them out."
+git merge-base --is-ancestor "$head_ref" HEAD ||
+  refuse "$head on GitHub has commits this clone's HEAD lacks. Bring them in first."
+
+root="$(git rev-parse --show-toplevel)"
+version="$sha $(git rev-parse "$base_ref:$file")"
+if [[ "${commands[0]}" != none && "$(cat "$state/passed" 2>/dev/null || true)" != "$version" ]]; then
+  for command in "${commands[@]}"; do
+    echo "\$ $command"
+    code=0
+    (cd "$root" && bash -c "$command") >"$output" 2>&1 </dev/null || code=$?
+    if [[ $code != 0 ]]; then
+      tail -n 50 "$output"
+      echo "failed: $command (exit $code). Nothing was pushed."
+      record_failure "$command"
+      stop_after_three
+      exit 1
+    fi
+    record_pass "$command"
+  done
+  [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=no)" ]] ||
+    refuse "the commands changed tracked files or HEAD, so what passed isn't the commit. Commit or undo it."
+  echo "$version" >"$state/passed"
+fi
+
+[[ "$(git rev-parse "$head_ref")" == "$sha" ]] || git push -q origin "$sha:refs/heads/$head"
+echo "pushed: $head is at $sha"
+
+# GitHub takes a moment to move the PR to the new commit and to report its
+# checks, and a job can appear only once the one it needs is done. So the
+# checks are finished when two reads in a row say so.
+finished=0
+for ((poll = 1; poll <= 48; poll++)); do
+  if [[ "$(gh pr view "$pr" --json headRefOid | jq -r .headRefOid)" == "$sha" ]]; then
+    if ! checks="$(gh pr checks "$pr" --json name,workflow,bucket,link 2>"$output")"; then
+      if [[ -z "$checks" ]]; then
+        grep -q 'no checks reported' "$output" || { cat "$output"; exit 1; }
+        checks='[]'
+      fi
+    fi
+    # This plugin's own reports aren't checks to fix or wait for.
+    checks="$(jq -c '[.[] | select(.name != "review-change" and .name != "local-verification")]' <<<"$checks")"
+    if [[ "$checks" == '[]' ]]; then
+      if ((poll > 6)); then
+        echo "green: every command passed, and GitHub reports no checks on this commit."
+        exit 0
+      fi
+    elif jq -e 'any(.[]; .bucket == "pending")' >/dev/null <<<"$checks"; then
+      finished=0
+    else
+      finished=$((finished + 1))
+      ((finished < 2)) || break
+    fi
+  fi
+  sleep 10
+done
+if ((finished < 2)); then
+  echo "still running: GitHub's checks on $sha aren't done after 8 minutes. Run this again to keep waiting."
+  exit 4
+fi
+
+name='(if (.workflow // "") == "" then "" else .workflow + "/" end) + .name'
+while IFS= read -r check; do record_pass "$check"; done < <(jq -r ".[] | select(.bucket == \"pass\") | $name" <<<"$checks")
+while IFS= read -r check; do record_failure "$check"; done < <(jq -r ".[] | select(.bucket == \"fail\" or .bucket == \"cancel\") | $name" <<<"$checks")
+failing="$(jq -r ".[] | select(.bucket == \"fail\" or .bucket == \"cancel\") | \"  \" + $name + \": \" + .link" <<<"$checks")"
+if [[ -z "$failing" ]]; then
+  echo "green: every command and every check on GitHub passed."
+  exit 0
+fi
+echo "failing on GitHub:"
+echo "$failing"
+stop_after_three
+exit 1
