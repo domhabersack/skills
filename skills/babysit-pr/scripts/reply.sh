@@ -34,6 +34,8 @@ item="$("$(dirname "$0")/trusted-threads.sh" "$repo" "$pr" | jq -c --arg url "$u
 [[ -n "$item" ]] || refuse "$url isn't on PR #$pr's act list: it's answered already, it isn't from a user with write access, or someone added to the thread since you read it. Run trusted-threads.sh again."
 kind="$(jq -r .kind <<<"$item")"
 [[ "$kind" != verdict ]] || refuse "a review-change verdict needs no answer; the next push makes it stale."
+[[ "$kind" != review || -n "$(jq -r '.body // ""' <<<"$item")" ]] ||
+  refuse "a change request with no text has nothing to answer. The next push closes it; if you push nothing, list it for the owner."
 
 body="$(mktemp)"
 trap 'rm -f "$body"' EXIT
