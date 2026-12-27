@@ -657,6 +657,23 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: the PR description: the AC5 note cites the evals at the head for `4c432de`, the live-run notes list the `fix` commit of step 86, and the twenty-third-review section.
     - Commit: none
 
+88. Read a marker only in its two forms (R2).
+    - Test first: `tests/babysit-pr/trusted-threads.test.sh`, the twenty-fourth review's two Tests to add (a quote in a list item, a lazy continuation line, a tally in a list item; an answer and a tally in an unclosed fence), and table rows that pin the boundaries: `three-space-answer` (a marker alone after three spaces, which answers its `target3` row), `tab-tally` and `spaced-quote-tally` (a tab, then `  > `, before a tally), both ordinary comments; the table's header comment says which forms count.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `tests/babysit-pr/trusted-threads.test.sh`
+    - Example to copy: `skills/babysit-pr/scripts/trusted-threads.sh:99` (`tail_marker`, which becomes a pass over the comment's lines: the last non-blank line, whether a fence above it is still open, and the two forms); the verdict and answer patterns, the tally and the answered URLs keep reading from it
+    - Conventions: test first, test committed on its own; macOS bash 3.2 and jq 1.6+; no apostrophe in the jq program; linear in the comment's length
+    - Commits: `test(babysit-pr): reproduce markers read from quotes and open fences`, `fix(babysit-pr): read a marker only in its two forms`
+89. Put every answer's marker on its own last line.
+    - Test first: none: no behavior change.
+    - Files: `agents/pr-babysitter.md` (a question ends with the marker on its own last line, as a fix does), `skills/babysit-pr/scripts/trusted-threads.sh` (header)
+    - Commit: `docs(babysit-pr): put the answered marker on its own line`
+90. The PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description: Risks gains the accepted marker risk, the `trusted-threads.sh` Changes bullet names the two forms, the live-run notes list step 88's fix, and the twenty-fourth-review section.
+    - Commit: none
+
+After step 90, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 87, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 85, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
