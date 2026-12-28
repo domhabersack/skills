@@ -212,6 +212,36 @@ for verb in "fixed 1234567" "ask $question"; do
   refused "nothing to answer"
 done
 
+# edit <url fragment>: the owner adds a request to a comment the agent has read.
+edit() {
+  jq --arg f "#$1" '(.. | objects | select((.url? // "") | endswith($f))) |=
+    (.body += " Also drop the old export." | .lastEditedAt = "2026-01-08T00:00:00Z")' "$PR_JSON" >"$PR_JSON.new"
+  mv "$PR_JSON.new" "$PR_JSON"
+}
+url_of() { "$scripts/trusted-threads.sh" octocat/hello 7 | jq -r --arg f "#$1" '.act[].url | select(endswith($f))'; }
+
+name="a request edited while the agent works"
+for item in "discussion_r11 discussion_r11" "discussion_r23 discussion_r23" "discussion_r23 discussion_r21" "issuecomment-51 issuecomment-51" "pullrequestreview-41 pullrequestreview-41"; do
+  setup
+  url="$(url_of "${item% *}")"
+  edit "${item#* }"
+  run 7 fixed "$url" 1234567
+  refused "isn't on PR #7's act list"
+  [[ -n "$(url_of "${item% *}")" ]] || fail "$item should still be on the act list"
+done
+
+name="an edited comment, answered"
+for frag in discussion_r11 issuecomment-51 pullrequestreview-41; do
+  setup
+  edit "$frag"
+  run 7 fixed "$(url_of "$frag")" 1234567
+  [[ $code == 0 && -z "$(url_of "$frag")" ]] || fail "$frag should leave the act list, got $code: $out"
+done
+setup
+run 7 fixed "https://x/7#issuecomment-51" 1234567
+edit issuecomment-51
+[[ -z "$(url_of issuecomment-51)" ]] || fail "an edit after the answer should not bring it back"
+
 name="usage"
 setup
 for args in "" "7 fixed https://x/7#discussion_r11" "7 done https://x/7#discussion_r11 1234567" "x fixed https://x/7#discussion_r11 1234567" "7 fixed https://x/7#discussion_r11 HEAD" "7 ask https://x/7#discussion_r11 $dir/missing"; do
