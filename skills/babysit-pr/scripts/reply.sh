@@ -3,8 +3,8 @@
 # reads. `fixed` names the pushed commit and resolves a thread. `ask` posts a
 # question, reasons, or why nothing needs to change, and leaves a thread open.
 # The item is its url on the list, which is read again first, so only a write
-# user's unanswered item can be answered. A thread's url changes with each new
-# request in it, so one the agent hasn't read is never closed.
+# user's unanswered item can be answered. Its url changes with each new comment
+# in a thread and each edit, so a request the agent hasn't read isn't closed.
 #
 # Usage: reply.sh <pr> fixed <url> <sha>
 #        reply.sh <pr> ask <url> <file with the text>
@@ -31,7 +31,7 @@ esac
 
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 item="$("$(dirname "$0")/trusted-threads.sh" "$repo" "$pr" | jq -c --arg url "$url" '[.act[] | select(.url == $url)][0] // empty')"
-[[ -n "$item" ]] || refuse "$url isn't on PR #$pr's act list: it's answered already, it isn't from a user with write access, or someone added to the thread since you read it. Run trusted-threads.sh again."
+[[ -n "$item" ]] || refuse "$url isn't on PR #$pr's act list: it's answered already, it isn't from a user with write access, or someone added to or edited it since you read it. Run trusted-threads.sh again."
 kind="$(jq -r .kind <<<"$item")"
 [[ "$kind" != verdict ]] || refuse "a review-change verdict needs no answer; the next push makes it stale."
 [[ "$kind" != review || -n "$(jq -r '.body // ""' <<<"$item")" ]] ||

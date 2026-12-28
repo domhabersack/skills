@@ -68,12 +68,12 @@ paginate() {
   jq -s . "$tmp/$1.jsonl" >"$tmp/$1.json"
 }
 
-paginate reviewThreads 'id isResolved resolvedBy { login } path line comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { author { login } body url } }'
+paginate reviewThreads 'id isResolved resolvedBy { login } path line comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { author { login } body url lastEditedAt } }'
 
 # A thread's comments come 100 to a page too, so each longer thread is read
 # to its last page, and its comments joined into one list.
 thread_query='query($id: ID!, $after: String) { node(id: $id) { ... on PullRequestReviewThread {
-  comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { author { login } body url } } } } }'
+  comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { author { login } body url lastEditedAt } } } } }'
 while read -r id after; do
   : >"$tmp/more.jsonl"
   while :; do
@@ -91,8 +91,8 @@ while read -r id after; do
     'map(if .id == $id then .comments.nodes += $more else . end)' "$tmp/reviewThreads.json" >"$tmp/joined.json"
   mv "$tmp/joined.json" "$tmp/reviewThreads.json"
 done < <(jq -r '.[] | select(.comments.pageInfo.hasNextPage == true) | "\(.id) \(.comments.pageInfo.endCursor)"' "$tmp/reviewThreads.json")
-paginate reviews 'author { login } state body url submittedAt'
-paginate comments 'author { login } body url'
+paginate reviews 'author { login } state body url submittedAt lastEditedAt'
+paginate comments 'author { login } body url lastEditedAt'
 paginate timelineItems '... on ReviewDismissedEvent { previousReviewState review { url } }' 'itemTypes: [REVIEW_DISMISSED_EVENT]'
 
 # Every login that wrote something, and whether it may be trusted. A 404 means
@@ -128,11 +128,15 @@ jq -L "$(dirname "$0")" -n --argjson trusted "$trusted" --arg me "$me" --slurpfi
   def fixed_by_me: [.comments.nodes[] | select(.author.login | ok)] | last
     | . != null and .author.login == $me and ((.body // "") | test("^Fixed in [0-9a-f]{7,40}\\."));
   def open_thread: select((.isResolved | not) or (.resolvedBy.login == $me and (fixed_by_me | not)));
+  # A url with the time of the last edit in its query, which GitHub ignores,
+  # so reply.sh refuses an answer to an item edited since the list was read.
+  def edited($at): if $at == null then . else
+      split("#") | .[0] += (if .[0] | test("[?]") then "&" else "?" end) + "edited=" + $at | join("#") end;
   # A thread goes by its last comment from a write user other than this
-  # account, so reply.sh refuses an answer to a thread someone has added to
-  # since the list was read.
+  # account, and the last edit of any such comment, for the same reason.
   def last_request: [.comments.nodes[] | select(.author.login | ok)]
-    | ([.[] | select(.author.login != $me)] | last) // last | .url;
+    | ([.[] | select(.author.login != $me)] | if . == [] then null else . end) // .
+    | (map(.lastEditedAt // empty) | max) as $at | last | .url | edited($at);
   # A comment is named by the part of its URL after "#", which a rename or a
   # transfer of the repository leaves as it is.
   def key: (. // "") | if test("#") then split("#") | last else . end;
@@ -185,8 +189,8 @@ jq -L "$(dirname "$0")" -n --argjson trusted "$trusted" --arg me "$me" --slurpfi
              body: ([.comments.nodes[] | select(.author.login | ok) | "\(.author.login): \(.body)"] | join("\n\n")),
              url: last_request, reply_to: (.comments.nodes[0].url | key | ltrimstr("discussion_r"))}]
         + [$open_reviews[], $new_bare_requests[]
-            | {kind: "review", author: .author.login, body, url}]
-        + [$open_comments[] | {kind: "comment", author: .author.login, body, url}]
+            | {kind: "review", author: .author.login, body, url: (.lastEditedAt as $at | .url | edited($at))}]
+        + [$open_comments[] | {kind: "comment", author: .author.login, body, url: (.lastEditedAt as $at | .url | edited($at))}]
         + [[$verdicts[] | select(.author.login | ok)][-1:][]
             | select(.tally.sha == $pr.headRefOid and .tally.verdict == "changes-requested")
             | {kind: "verdict", author: .author.login, body, url}]
