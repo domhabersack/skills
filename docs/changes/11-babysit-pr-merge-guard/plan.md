@@ -863,6 +863,21 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Files: `.claude/checks`, `CLAUDE.md`
     - Commit: `chore: pin the skills CLI in the checks`
 
+128. An item edited while the agent works stays on the list (R23).
+    - Test first: `tests/babysit-pr/reply.test.sh` "a request edited while the agent works", for a thread's first and last comment, a review and a PR comment, and "an edited comment, answered"
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh` (reads `lastEditedAt`, and puts the latest one of an item in its `url`), `skills/babysit-pr/scripts/reply.sh` (header), `tests/babysit-pr/reply.test.sh`
+    - Commit: `test(babysit-pr): reproduce …`, then `fix(babysit-pr): …`, as for step 129
+129. The commands run in the background, and each call waits for the same run (R5, R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh`: commands that outlast a call, a killed call, a killed run, a run for an older commit, a failure found by a later call, and a command that never ends. "commands that used up the time" now pushes without commands, since a call no longer waits for them past its 8 minutes.
+    - Files: `skills/babysit-pr/scripts/push-fix.sh` (the run's state is in `babysit-pr-run` in the working tree's git directory), `agents/pr-babysitter.md` (no more rerun after a timeout), `tests/babysit-pr/push-fix.test.sh`
+    - Conventions: bash 3.2 has no `BASHPID`; a process counts as the same only with the same start time, since IDs are reused
+130. The live run and the PR description.
+    - Test first: none: no behavior change.
+    - Files: the PR description
+    - Commit: none
+
+After step 130, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
+
 After step 125, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 116, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
