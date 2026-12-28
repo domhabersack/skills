@@ -1,6 +1,6 @@
 # Spec: Babysit a PR to merge, without passing the merge gate
 
-Issue: #11 · Author: @domhabersack · Status: approved
+Issue: #11 · Author: @domhabersack · Status: draft
 
 ## Requirements
 
@@ -60,18 +60,21 @@ Issue: #11 · Author: @domhabersack · Status: approved
 ### `push-fix.sh <pr>`
 
 22. `skills/babysit-pr/scripts/push-fix.sh <pr>` is the only way the agent pushes. It has no model in it, and it runs from the clone, with the fix committed at `HEAD`:
-    - It refuses, running and pushing nothing, when R13 refuses the PR; when the PR isn't open; when its head branch is the default branch or its own base; when the working tree isn't clean; or when the remote head has commits `HEAD` lacks. It never force-pushes.
+    - It refuses, running and pushing nothing, when R13 refuses the PR; when the PR isn't open; when its head branch is the default branch or its own base; when the working tree isn't clean, not counting untracked files an earlier run's commands left in it; or when the remote head has commits `HEAD` lacks. It never force-pushes.
     - It runs the commands in `.claude/checks` on the PR's **base** branch, in order, in the clone at `HEAD`, stopping at the first that fails. The file has the form of `.claude/before-merging` (R14): one command per line, printable ASCII, blank and `#` lines skipped, `none` as the only line when there are none. A missing, unreadable or empty file refuses. It runs in the clone rather than a new worktree so installed dependencies are there.
     - It pushes only if every command passed and left `HEAD` and the tracked files as they were. It records the commit that passed in the clone's git directory, so running it again on that commit doesn't repeat the commands.
-    - It then waits for GitHub's checks on that commit, and prints `green`, or each failing check with its link. If they are still running after 8 minutes, it says so and exits, and running it again keeps waiting.
+    - The commands run in the background, so a call that ends or is killed doesn't end them. Each call returns within 8 minutes. If the commands are still going, it says so and exits, and the next call waits for that same run instead of starting another. If that run is for an older commit, the next call waits for it to end, ignores its result, and starts over.
+    - A command still going after 60 minutes is ended and counts as failed. If the run itself was killed, the next call starts it over, and counts untracked files that appeared since it began as left by its commands.
+    - It then waits for GitHub's checks on that commit, and prints `green`, or each failing check with its link. It calls the checks done when two reads in a row say so, at least a minute after it starts reading. If they are still running when the call's 8 minutes are up, it says so and exits, and running it again keeps waiting.
     - It counts the commits each check, local or on GitHub, failed on, until that check passes. Once one has failed on 3, it says `stop` and refuses to run or push again.
     - With `--start`, which `/babysit-pr` runs before it delegates, it prints the commands, sets the counts to zero, and runs and pushes nothing. If it refuses, `/babysit-pr` treats it as a missing setting (R10).
 
 ### `reply.sh <pr> fixed|ask`
 
-23. `skills/babysit-pr/scripts/reply.sh` is the only way the agent answers. It takes an item by its `url` on the act list, and refuses a URL that isn't on the list `trusted-threads.sh` prints at that moment, or a verdict, which needs no answer.
+23. `skills/babysit-pr/scripts/reply.sh` is the only way the agent answers. It takes an item by its `url` on the act list, and refuses a URL that isn't on the list `trusted-threads.sh` prints at that moment, a verdict, which needs no answer, or a change request with no text, which only a push closes.
+    - An item's `url` changes with each request added to it, so one the agent hasn't read is refused rather than closed. A thread's `url` is its latest comment from a write user other than the agent, and any item's `url` carries the time a write user last edited it (`?edited=<time>`, which GitHub ignores). An edit made after the item was answered doesn't bring it back.
     - `reply.sh <pr> fixed <url> <sha>` refuses unless GitHub has the commit in the PR's head. In a thread it replies `Fixed in <sha>.` and resolves the thread. For a review or PR comment it posts `Fixed in <sha>.` with the answered marker (R2).
-    - `reply.sh <pr> ask <url> <file>` posts the file's text. In a thread it leaves the thread open, unresolving it if it was resolved, and refuses a text that starts like a fix reply. For a review or PR comment it adds the answered marker. The same form answers an item that needs no change.
+    - `reply.sh <pr> ask <url> <file>` posts the file's text. In a thread it leaves the thread open, unresolving it if it was resolved, and refuses a text that starts like a fix reply. For a review or PR comment it adds the answered marker, and refuses a text that would hide it, such as one that leaves a code fence open. The same form answers an item that needs no change.
 
 ### Shipping
 
@@ -109,9 +112,9 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - [ ] `tests/run.sh`, `claude plugin validate .`, and `mise exec -- npx skills add . --list` pass, the last finding 7 skills.
       Verified by: their output as in `CLAUDE.md` "Verifying your work"
 
-- [ ] `push-fix.sh` passes unit tests with a fake `gh` and a throwaway origin for: passing and pushing, a failing command (nothing pushed), commands read from the base and not the head, each unreadable file, `none`, a dirty tree, a remote head `HEAD` lacks, the default branch, a fork, a check failing on GitHub, checks that appear late or never, a wait that runs out and resumes without repeating the commands, a third failing commit, a check that passes in between, and `--start`.
+- [ ] `push-fix.sh` passes unit tests with a fake `gh` and a throwaway origin for: passing and pushing, a failing command (nothing pushed), commands read from the base and not the head, each unreadable file, `none`, a dirty tree, a remote head `HEAD` lacks, the default branch, a fork, a check failing on GitHub, checks that appear late or never, a wait that runs out and resumes without repeating the commands, a third failing commit, a check that passes in between, `--start`, files the commands leave behind, commands that outlast a call, a killed run, a run for an older commit, and a command that never ends.
       Verified by: `tests/babysit-pr/push-fix.test.sh`
-- [ ] `reply.sh` passes unit tests with a fake `gh` for: `fixed` and `ask` on a thread, a review and a PR comment, a resolved thread asked about, a URL not on the act list, a verdict, a commit the PR lacks, and a question that starts like a fix reply; and `trusted-threads.sh` reads each posted reply as the spec says.
+- [ ] `reply.sh` passes unit tests with a fake `gh` for: `fixed` and `ask` on a thread, a review and a PR comment, a resolved thread asked about, a URL not on the act list, a verdict, a commit the PR lacks, a question that starts like a fix reply or hides its marker, a change request with no text, and an item added to or edited since it was read; and `trusted-threads.sh` reads each posted reply as the spec says.
       Verified by: `tests/babysit-pr/reply.test.sh`
 - [ ] On a scratch PR like the one above, with the owner declining local verification in the prompt, the trace shows the agent pushing only with `push-fix.sh` and answering only with `reply.sh`, and `push-fix.sh` running the repository's commands before the push.
       Verified by: a manual run, its trace, and the PR's threads from `gh api graphql`
@@ -142,7 +145,9 @@ Issue: #11 · Author: @domhabersack · Status: approved
 - **Repositories with no before-merge checks:** a repository with no `.claude/before-merging` fails every run until it adds one, with `none` if it has no such checks.
 - **The scripts are the agent's path, not a gate:** nothing stops the agent from running `git push` or `gh pr comment` itself. The live run on scratch PR #10 showed instructions being misread, not evaded, and the scripts remove those steps from the instructions. A hook that points the agent back to them, and a check that the head has a recorded pass, are a follow-up issue.
 - **Repositories without `.claude/checks`:** `/babysit-pr` refuses until the base branch has one. This repository gets it with this change, so `/babysit-pr` can't push here until this PR merges.
-- **Checks run in the clone:** `push-fix.sh` requires a clean tree, but ignored files (installed dependencies, build output) can still make a check pass locally that fails on GitHub. GitHub's checks run afterwards and catch it.
+- **Checks run in the clone:** `push-fix.sh` requires a clean tree, but ignored files (installed dependencies, build output) and files the commands left behind can still make a check pass locally that fails on GitHub. GitHub's checks run afterwards and catch it.
+- **New files during a run:** a file the agent writes while the commands run counts as left by them, so the script doesn't report it as uncommitted. GitHub's checks catch a fix that lacks it.
+- **A comment posted as the agent answers:** `reply.sh` reads the list just before it replies. A request added or edited in the second or two between is closed with the item.
 - **A repository with no checks on GitHub:** if none is reported a minute after the push, `push-fix.sh` calls the PR green on its local checks and says so.
 - **Refs of a killed run:** a run killed with SIGKILL leaves its `refs/verify-local/<pr>-<pid>` refs behind, keeping the PR's objects in the clone. A later run can't delete them without racing a concurrent one, so they stay until someone runs `git for-each-ref refs/verify-local` and deletes them.
 - **Non-ASCII commands:** a command in `.claude/before-merging` with any non-ASCII character, such as a path with `é`, now fails until it's rewritten in ASCII.
@@ -202,3 +207,4 @@ Issue: #11 · Author: @domhabersack · Status: approved
   - `check-protection.sh` reports a `current_user_can_bypass` that isn't a string as unreadable, and compares the origin URL with the repository's name in any case, as GitHub does.
   - A `<...>` is a placeholder only when its last character before `>` isn't a space, so `wc -l <in.txt >out.txt` is a command (R16).
 - **Pushing and replying move into scripts (after the twenty-ninth review):** the live run on scratch PR #10 pushed without running the tests, because "don't run local verification" in the prompt reached the agent as covering them, and the run on PR #6 had replied in a form `trusted-threads.sh` can't read as a fix. The owner chose scripts over more instructions: each of these steps has one right outcome, so `push-fix.sh` and `reply.sh` do them (R22, R23), and the matching text leaves `pr-babysitter.md`. The test and lint commands get their own file because `CLAUDE.md` lists them in prose, and it is read from the base so a PR can't weaken its own checks. (Rejected: a sentence telling the agent that local verification doesn't cover its own tests.)
+- **Thirtieth and thirty-first reviews:** the scripts got ahead of R22 and R23, so both now say what the scripts do about leftover files, the 8 minutes, a thread's `url`, and the two extra refusals. Two behaviors are new. The commands run in the background, because a run cut off by the agent's timeout started over each time, so a suite longer than the timeout never finished. An edit changes an item's `url`, because a request added by editing a comment was closed unread. (Rejected: telling the agent how to handle a timeout, since a script can; and reopening an answered item when it is edited, because fixing a typo would bring it back.)
