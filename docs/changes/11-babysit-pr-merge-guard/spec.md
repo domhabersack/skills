@@ -1,6 +1,6 @@
 # Spec: Babysit a PR to merge, without passing the merge gate
 
-Issue: #11 · Author: @domhabersack · Status: draft
+Issue: #11 · Author: @domhabersack · Status: approved
 
 ## Requirements
 
