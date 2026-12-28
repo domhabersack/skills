@@ -10,7 +10,7 @@ This repo is both a skills.sh source and a Claude Code plugin marketplace (singl
 - Every new skill ships with trigger evals: write `evals/<skill>/queries.json` (prompts that should load it and near-misses that should not, against a fixture in `evals/fixtures/`), generate the cases with `node evals/scripts/trigger-cases.mjs <skill>`, and run `evals/run.sh <skill>` before opening the PR. Every new agent ships with eval cases under `evals/<agent>/`. Never edit generated `case.yaml` files by hand.
 - Every agent sets `model` and `effort` to fit its job: cheap, high-volume lookups get `haiku`/`low`; judgment-heavy planning and review get `opus`/`high`. Avoid `inherit`. List the skills it needs under `skills`.
 - Bump `version` in `.claude-plugin/plugin.json` when releasing changes.
-- Before committing, run `claude plugin validate .` and `npx skills add . --list`.
+- Before committing, run `claude plugin validate .` and `npx skills@1.12.2 add . --list`.
 - Delete files with `trash`, not `rm`.
 
 ## Commands
@@ -18,7 +18,7 @@ This repo is both a skills.sh source and a Claude Code plugin marketplace (singl
 - Build: none. Skills and agents ship as Markdown, with no build step.
 - `tests/run.sh`: unit tests for the scripts that skills and agents run
 - `claude plugin validate .`: lint the plugin and marketplace manifests and frontmatter
-- `mise exec -- npx skills add . --list`: check that skills.sh finds every skill
+- `mise exec -- npx skills@1.12.2 add . --list`: check that skills.sh finds every skill
 
 ## Verifying your work
 
@@ -42,7 +42,7 @@ PASS tests/review-change/check-standards.test.sh
 $ claude plugin validate .
 ✔ Validation passed with warnings
 
-$ mise exec -- npx skills add . --list
+$ mise exec -- npx skills@1.12.2 add . --list
 ◇  Found 7 skills
 ```
 

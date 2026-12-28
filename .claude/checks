@@ -1,4 +1,4 @@
 # Unit tests and lint, run by push-fix.sh before each push
 tests/run.sh
 claude plugin validate .
-mise exec -- npx skills add . --list
+mise exec -- npx skills@1.12.2 add . --list
