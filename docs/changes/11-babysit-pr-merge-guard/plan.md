@@ -871,6 +871,7 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: `tests/babysit-pr/push-fix.test.sh`: commands that outlast a call, a killed call, a killed run, a run for an older commit, a failure found by a later call, and a command that never ends. "commands that used up the time" now pushes without commands, since a call no longer waits for them past its 8 minutes.
     - Files: `skills/babysit-pr/scripts/push-fix.sh` (the run's state is in `babysit-pr-run` in the working tree's git directory), `agents/pr-babysitter.md` (no more rerun after a timeout), `tests/babysit-pr/push-fix.test.sh`
     - Conventions: bash 3.2 has no `BASHPID`; a process counts as the same only with the same start time, since IDs are reused
+    - As built: a call left going beside the next one also shared its temporary file and could lose the race to push, so each call has its own file and tries a push twice.
 130. The live run and the PR description.
     - Test first: none: no behavior change.
     - Files: the PR description
