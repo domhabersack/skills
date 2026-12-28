@@ -225,6 +225,13 @@ checks "" "" "$(check test pending)" "$(check test pass)" "$(check test pass),$(
 run 7
 [[ $code == 1 && "$out" == *"ci/e2e"* ]] || fail "should wait for the later check, got $code: $out"
 
+name="a later check that appears after the first minute"
+setup true
+pending="$(check test pending)"
+checks "$pending" "$pending" "$pending" "$pending" "$pending" "$pending" "$pending" "$(check test pass)" "$(check test pass),$(check e2e pending)" "$(check test pass),$(check e2e fail)"
+run 7
+[[ $code == 1 && "$out" == *"ci/e2e"* ]] || fail "should wait for the later check, got $code: $out"
+
 # review-change and local-verification are this plugin's own reports. The act
 # list carries the first, and the owner decides on the second.
 name="the plugin's own statuses"

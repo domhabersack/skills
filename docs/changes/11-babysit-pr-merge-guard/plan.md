@@ -853,6 +853,15 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none in `tests/`: the evals cover the instructions.
     - Files: `skills/babysit-pr/SKILL.md` (the checks are read without this plugin's own statuses), `agents/pr-babysitter.md` (run `push-fix.sh` again after a timeout too)
     - Commit: `fix(babysit-pr): …`
+    - As built: the code simplifier's `6a3aeaa` then dropped the unread `createdAt` from the comments query in `trusted-threads.sh`.
+126. Test that a later check counts after the first minute (thirty-first review; R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh` "a later check that appears after the first minute". The behavior exists, so the test was seen failing with the two-reads rule removed in a scratch copy.
+    - Files: `tests/babysit-pr/push-fix.test.sh`
+    - Commit: `test(babysit-pr): cover a check that appears after the first minute`
+127. Pin the `skills` CLI, which `push-fix.sh` runs unattended.
+    - Test first: none: no behavior change.
+    - Files: `.claude/checks`, `CLAUDE.md`
+    - Commit: `chore: pin the skills CLI in the checks`
 
 After step 125, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
