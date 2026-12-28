@@ -529,6 +529,15 @@ echo "$$ Thu Jan  1 00:00:00 1970" >.git/babysit-pr-run/runner
 run 7
 [[ $code == 0 && "$(runs)" == 1 ]] || fail "should start its own run, got $code: $out"
 
+# Both calls waited, and the other one reported the failure first.
+name="a failure two calls waited for"
+gated 'exit 3'
+first_call
+touch .git/babysit-pr-run/reported
+(/bin/sleep 1; touch "$GATE") &
+run 7
+[[ $code == 1 && "$out" == *"exit 3"* && "$(runs)" == 1 ]] || fail "should report the run it waited for, got $code after $(runs) runs: $out"
+
 name="usage"
 setup true
 for args in "" "x" "7 8" "--start"; do
