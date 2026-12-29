@@ -131,7 +131,7 @@ jq -L "$(dirname "$0")" -n --argjson trusted "$trusted" --arg me "$me" --slurpfi
   # A url with the time of the last edit in its query, which GitHub ignores,
   # so reply.sh refuses an answer to an item edited since the list was read.
   def edited($at): if $at == null then . else
-      split("#") | .[0] += (if .[0] | test("[?]") then "&" else "?" end) + "edited=" + $at | join("#") end;
+      split("#") | .[0] += "?edited=" + $at | join("#") end;
   # A thread goes by its last comment from a write user other than this
   # account, and the last edit of any such comment, for the same reason.
   def last_request: [.comments.nodes[] | select(.author.login | ok)]
