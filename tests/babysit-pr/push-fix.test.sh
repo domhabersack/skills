@@ -526,6 +526,58 @@ code=0
 out="$(SECONDS=500 "$script" 7 2>&1)" || code=$?
 [[ $code == 0 && "$out" == *green* ]] || fail "should count the 8 minutes from the push, got $code: $out"
 
+name="a pre-push hook that leaves a process running"
+setup true
+printf '#!/bin/sh\n/bin/sleep 60 >/dev/null 2>&1 &\necho $! >"%s"\n' "$dir/hook-pid" >.git/hooks/pre-push
+chmod +x .git/hooks/pre-push
+run 7
+[[ $code == 0 && -s "$dir/hook-pid" ]] || fail "the first call should push through the hook, got $code: $out"
+run 7
+kill "$(cat "$dir/hook-pid")"
+[[ $code == 0 ]] || fail "should run once the first call ended, got $code: $out"
+
+name="a call killed while its pre-push hook runs"
+setup true
+printf '#!/bin/sh\necho $$ >"%s"\nexec /bin/sleep 20 >/dev/null 2>&1\n' "$dir/killed-hook-pid" >.git/hooks/pre-push
+chmod +x .git/hooks/pre-push
+"$script" 7 >"$dir/first" 2>&1 &
+first=$!
+until [[ -s "$dir/killed-hook-pid" ]]; do /bin/sleep 0.05; done
+kill -9 "$first"
+wait "$first" 2>/dev/null || true
+hook="$(cat "$dir/killed-hook-pid")"
+printf '#!/bin/sh\n' >.git/hooks/pre-push
+run 7
+kill "$hook"
+[[ $code == 0 ]] || fail "a killed call should not block the next one, got $code: $out"
+
+name="GitHub out of reach once the commands passed"
+setup 'touch "$PRVIEW.down"'
+cp "$dir/bin/gh" "$dir/bin/gh.up"
+printf '#!/usr/bin/env bash\nif [[ -e "$PRVIEW.down" ]]; then rm "$PRVIEW.down"; echo "error connecting to api.github.com" >&2; exit 1; fi\nexec bash "%s" "$@"\n' "$dir/bin/gh.up" >"$dir/bin/gh"
+run 7
+mv "$dir/bin/gh.up" "$dir/bin/gh"
+[[ $code != 0 && "$out" == *"error connecting"* && "$(remote)" == "$before" ]] || fail "should push nothing and show the error, got $code: $out"
+[[ "$out" != *"isn't open"* ]] || fail "should not call an open PR closed: $out"
+
+name="one read of the checks that fails"
+setup true
+cp "$dir/bin/gh" "$dir/bin/gh.up"
+printf '#!/usr/bin/env bash\nif [[ "$1 $2" == "pr checks" && ! -e "$PRVIEW.once" ]]; then touch "$PRVIEW.once"; echo "HTTP 502" >&2; exit 1; fi\nexec bash "%s" "$@"\n' "$dir/bin/gh.up" >"$dir/bin/gh"
+run 7
+mv "$dir/bin/gh.up" "$dir/bin/gh"
+[[ $code == 0 ]] || fail "should read again, got $code: $out"
+
+name="--start while a call runs"
+gated
+first_call
+mkdir -p .git/babysit-pr/7
+echo "$before lint on GitHub" >.git/babysit-pr/7/failed
+run --start 7
+[[ $code == 1 && "$out" == *"another push-fix.sh"* && -s .git/babysit-pr/7/failed ]] || fail "should refuse and keep the counts, got $code: $out"
+touch "$GATE"
+wait "$first" || fail "the first call should be green: $(cat "$dir/first")"
+
 name="usage"
 setup true
 for args in "" "x" "7 8" "--start"; do
