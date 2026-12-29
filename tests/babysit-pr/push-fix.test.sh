@@ -28,17 +28,9 @@ case "$1 $2" in
   *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 GH
-cat >"$dir/bin/sleep" <<'SLEEP'
-#!/bin/sh
-# Fake sleep. Waits on GitHub take no time, waits for a command take little,
-# and the 60 minutes a command gets are over only when $EXPIRE is there.
-case "$1" in
-  1) exec /bin/sleep 0.02 ;;
-  3600) [ -e "$EXPIRE" ] || exec /bin/sleep 60 ;;
-esac
-SLEEP
+printf '#!/bin/sh\n' >"$dir/bin/sleep"
 chmod +x "$dir/bin/gh" "$dir/bin/sleep"
-export PATH="$dir/bin:$PATH" PRVIEW="$dir/prview" PERM="$dir/perm" RAN="$dir/ran" EXPIRE="$dir/expire"
+export PATH="$dir/bin:$PATH" PRVIEW="$dir/prview" PERM="$dir/perm" RAN="$dir/ran"
 
 fail() { echo "  $name: $1" >&2; exit 1; }
 g() { git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
@@ -404,6 +396,10 @@ fix bad
 run 7
 [[ $code == 1 && "$out" == *"Nothing was pushed"* ]] || fail "should fail, got $code: $out"
 fix good
+echo new >new-file
+run 7
+[[ $code == 1 && "$out" == *"uncommitted changes"*new-file* && "$out" != *report.txt* ]] || fail "should refuse only the new file, got $code: $out"
+rm new-file
 run 7
 [[ $code == 0 ]] || fail "should run on the next fix, got $code: $out"
 
@@ -412,16 +408,6 @@ setup true
 checks "$(check dco pass)" "$(check dco pass)" "$(check dco pass),$(check test pending)" "$(check dco pass),$(check test fail)"
 run 7
 [[ $code == 1 && "$out" == *"ci/test"* ]] || fail "should wait for the checks reported later, got $code: $out"
-
-# Bash counts SECONDS on from the value it is given.
-name="a call whose time is up before the wait on GitHub"
-setup none
-code=0
-out="$(SECONDS=500 "$script" 7 2>&1)" || code=$?
-[[ $code == 4 && "$out" == *"Run this again"* && "$(cat "$CHECKS/calls")" == 0 ]] || fail "should not start the wait, got $code: $out"
-[[ "$(remote)" == "$(git rev-parse HEAD)" ]] || fail "should have pushed"
-run 7
-[[ $code == 0 ]] || fail "should wait on the next run, got $code: $out"
 
 name="a file left behind by another PR's run"
 setup 'echo report >coverage.txt'
@@ -437,106 +423,85 @@ refused "placeholder in .claude/checks command: evals/run.sh <skill or agent>...
 run 7
 refused "placeholder in .claude/checks command"
 
-# gated <line>...: commands that wait for $GATE, so a test decides when they end
-# (10 seconds at most).
+# gated <line>...: a first command that waits for $GATE, so a test decides when
+# it ends (10 seconds at most).
 gated() {
   export GATE="$dir/gate"
   rm -f "$GATE"
-  setup 'echo unit >>"$RAN"; for i in $(seq 200); do [[ ! -e "$GATE" ]] || break; /bin/sleep 0.05; done' "$@"
+  setup 'echo unit >>"$RAN"; echo report >"report-$$"; for i in $(seq 200); do [[ ! -e "$GATE" ]] || break; /bin/sleep 0.05; done' "$@"
 }
-# first_call: one whose 8 minutes are up while the commands still run.
+# first_call: one left going, with its command running.
 first_call() {
-  code=0
-  out="$(SECONDS=500 "$script" 7 2>&1)" || code=$?
-  [[ $code == 4 && "$out" == *"Run this again"* && "$(remote)" == "$before" ]] || fail "should say the commands still run, got $code: $out"
+  "$script" 7 >"$dir/first" 2>&1 &
+  first=$!
   until [[ -s "$RAN" ]]; do /bin/sleep 0.05; done
 }
 
-name="commands that outlast a call"
-gated 'echo lint >>"$RAN"'
-first_call
-first_call
-touch "$GATE"
+name="a failing command that changes a tracked file"
+setup 'echo formatted >>file; echo broken; exit 3'
 run 7
-[[ $code == 0 && "$(cat "$RAN")" == $'unit\nlint' && "$(remote)" == "$(git rev-parse HEAD)" ]] ||
-  fail "should finish the same run, got $code after $(cat "$RAN"): $out"
+[[ $code == 1 && "$out" == *broken*"exit 3"* && "$(remote)" == "$before" ]] || fail "should report the failure, got $code: $out"
+grep -q "^$(git rev-parse HEAD) " .git/babysit-pr/7/failed || fail "should count the failure"
 
-name="a failure in a run that outlasts a call"
-gated 'echo report >report.txt; echo broken; exit 3'
+name="a call while another one runs"
+gated
 first_call
+run 7
+[[ $code == 1 && "$out" == *"another push-fix.sh"*"babysit-pr/lock"* && "$(runs)" == 1 ]] || fail "should refuse, got $code after $(runs) runs: $out"
 touch "$GATE"
+wait "$first" || fail "the first call should be green: $(cat "$dir/first")"
+fix two
 run 7
-[[ $code == 1 && "$out" == *broken*"exit 3"* && "$(runs)" == 1 ]] || fail "should report the failure, got $code after $(runs) runs: $out"
-run 7
-[[ $code == 1 && "$(runs)" == 2 ]] || fail "a new call should run the commands again, got $code after $(runs) runs: $out"
+[[ $code == 0 ]] || fail "should run once the first one ended, got $code: $out"
 
+for i in 1 2 3; do
+  name="two calls started at once, try $i"
+  gated
+  "$script" 7 >"$dir/first" 2>&1 &
+  first=$!
+  (/bin/sleep 1; touch "$GATE") &
+  run 7
+  other=0
+  wait "$first" || other=$?
+  [[ "$code $other" == "0 1" || "$code $other" == "1 0" ]] || fail "one should be green and one refuse, got $code and $other: $out / $(cat "$dir/first")"
+  [[ "$out$(cat "$dir/first")" == *"another push-fix.sh"* && "$(runs)" == 1 ]] || fail "should run the commands once, got $(runs): $out / $(cat "$dir/first")"
+done
+
+# Its command goes on, and must not keep the lock.
 name="a killed call"
 gated
-"$script" 7 >"$dir/first" 2>&1 &
-first=$!
-until [[ -s "$RAN" ]]; do /bin/sleep 0.05; done
+first_call
 kill -9 "$first"
 wait "$first" 2>/dev/null || true
-touch "$GATE"
-run 7
-[[ $code == 0 && "$(runs)" == 1 ]] || fail "should finish the first call's run, got $code after $(runs) runs: $out"
-
-name="two calls at once"
-gated
-"$script" 7 >"$dir/first" 2>&1 &
-first=$!
-until [[ -s "$RAN" ]]; do /bin/sleep 0.05; done
 (/bin/sleep 1; touch "$GATE") &
 run 7
-[[ $code == 0 && "$(runs)" == 1 ]] || fail "should share one run, got $code after $(runs) runs: $out"
-wait "$first" || fail "the first call should be green too: $(cat "$dir/first")"
+[[ $code == 0 && "$(runs)" == 2 && "$(remote)" == "$(git rev-parse HEAD)" ]] || fail "should start over, got $code after $(runs) runs: $out"
 
-# The command itself outlives its killed run, so the next call lets it end first.
-name="a killed run"
-gated 'echo lint >>"$RAN"'
-echo 'echo report >coverage.txt; echo unit >>"$RAN"; for i in $(seq 200); do [[ ! -e "$GATE" ]] || break; /bin/sleep 0.05; done; echo end >>"$RAN"' >"$ORIGIN/.claude/checks"
-g -C "$ORIGIN" commit -q -am "chore: leave a file"
-first_call
-kill -9 "$(cut -d' ' -f1 .git/babysit-pr-run/runner)"
-(/bin/sleep 1; touch "$GATE") &
-run 7
-[[ $code == 0 && "$(cat "$RAN")" == $'unit\nend\nunit\nend' ]] || fail "should start over once the command ended, got $code after $(cat "$RAN"): $out"
-
-name="a run for an older commit"
-gated 'git rev-parse HEAD >>"$RAN"'
-first_call
-fix two
-(/bin/sleep 1; touch "$GATE") &
-run 7
-[[ $code == 0 && "$(tail -n 1 "$RAN")" == "$(git rev-parse HEAD)" && "$(remote)" == "$(git rev-parse HEAD)" && "$(grep -c unit "$RAN")" == 2 ]] ||
-  fail "should run the commands again on the new commit, got $code after $(cat "$RAN"): $out"
-
-# The fake sleep returns at once for the 60 minutes when $EXPIRE is there.
-name="a command that never ends"
-gated 'echo lint >>"$RAN"'
-touch "$EXPIRE"
-run 7
-rm -f "$EXPIRE"
-[[ $code == 1 && "$out" == *"still going after 60 minutes"* && "$(runs)" -le 1 && "$(remote)" == "$before" ]] || fail "should end it and count a failure, got $code: $out"
-grep -q "$(git rev-parse HEAD) echo unit" .git/babysit-pr/7/failed || fail "should count as a failure"
-
-# A process ID from before a restart can belong to something else by now.
-name="a run whose process ID was reused"
+# Slim images can lack ps, and a macOS sandbox refuses to run it.
+name="a machine without ps"
 setup 'echo unit >>"$RAN"'
-mkdir -p .git/babysit-pr-run
-echo "$(git rev-parse HEAD) old" >.git/babysit-pr-run/version
-echo "$$ Thu Jan  1 00:00:00 1970" >.git/babysit-pr-run/runner
+for tool in ps pgrep; do
+  printf '#!/bin/sh\nexit 126\n' >"$dir/bin/$tool"
+  chmod +x "$dir/bin/$tool"
+done
 run 7
-[[ $code == 0 && "$(runs)" == 1 ]] || fail "should start its own run, got $code: $out"
+rm "$dir/bin/ps" "$dir/bin/pgrep"
+[[ $code == 0 && "$(runs)" == 1 ]] || fail "should not need it, got $code after $(runs) runs: $out"
 
-# Both calls waited, and the other one reported the failure first.
-name="a failure two calls waited for"
-gated 'exit 3'
-first_call
-touch .git/babysit-pr-run/reported
-(/bin/sleep 1; touch "$GATE") &
+name="a machine that can't lock"
+setup 'echo unit >>"$RAN"'
+for tool in flock perl; do
+  printf '#!/bin/sh\nexit 127\n' >"$dir/bin/$tool"
+  chmod +x "$dir/bin/$tool"
+done
 run 7
-[[ $code == 1 && "$out" == *"exit 3"* && "$(runs)" == 1 ]] || fail "should report the run it waited for, got $code after $(runs) runs: $out"
+rm "$dir/bin/flock" "$dir/bin/perl"
+refused "needs flock or perl"
+
+name="a PR merged while the commands run"
+setup 'jq ".state = \"MERGED\"" "$PRVIEW" >"$PRVIEW.new" && mv "$PRVIEW.new" "$PRVIEW"'
+run 7
+[[ $code == 1 && "$out" == *"isn't open"* && "$(remote)" == "$before" ]] || fail "should not push, got $code: $out"
 
 name="usage"
 setup true
