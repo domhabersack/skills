@@ -876,6 +876,17 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: no behavior change.
     - Files: the PR description
     - Commit: none
+131. One `push-fix.sh` call does everything, one at a time in a clone (thirty-second review; R22). It replaces step 129's background run.
+    - Test first: `tests/babysit-pr/push-fix.test.sh`: "a failing command that changes a tracked file", "a call while another one runs", "two calls started at once", "a killed call", "a machine without ps", "a machine that can't lock", "a PR merged while the commands run", and a new file after a failed run. The cases for step 129's behavior go, and so does "a call whose time is up before the wait on GitHub", since the 8 minutes now count from the push.
+    - Files: `skills/babysit-pr/scripts/push-fix.sh` (the lock is an open file the system unlocks when the call ends, through `flock` or `perl`), `agents/pr-babysitter.md` (how to run the call and stay until it ends; `"<url>"` quoted), `tests/babysit-pr/push-fix.test.sh`
+    - Live first: both runs of the 12-minute criterion passed with this code uncommitted, as the spec asks.
+    - Commit: `test(babysit-pr): reproduce …`, then `fix(babysit-pr): …`
+132. The review's nits.
+    - Test first: none: no behavior change. No URL the script reads has a query, so the case for one goes.
+    - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `README.md` (the pinned `skills` CLI)
+    - Commit: `refactor(babysit-pr): …`, `docs: …`
+
+After step 132, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 130, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
