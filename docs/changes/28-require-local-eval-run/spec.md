@@ -1,6 +1,6 @@
 # Spec: Require a local eval run before merging skill and agent changes
 
-Issue: #28 · Author: @domhabersack · Status: draft
+Issue: #28 · Author: @domhabersack · Status: approved
 
 ## Requirements
 
