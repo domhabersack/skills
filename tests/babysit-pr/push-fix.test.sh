@@ -503,6 +503,29 @@ setup 'jq ".state = \"MERGED\"" "$PRVIEW" >"$PRVIEW.new" && mv "$PRVIEW.new" "$P
 run 7
 [[ $code == 1 && "$out" == *"isn't open"* && "$(remote)" == "$before" ]] || fail "should not push, got $code: $out"
 
+# A killed call can leave its wait for GitHub behind for a few seconds.
+name="a call killed while it waits on GitHub"
+setup true
+checks "$(check test pending)"
+printf '#!/bin/sh\necho $$ >"%s"\nexec /bin/sleep 20\n' "$dir/sleep-pid" >"$dir/bin/sleep"
+"$script" 7 >"$dir/first" 2>&1 &
+first=$!
+until [[ -s "$dir/sleep-pid" ]]; do /bin/sleep 0.05; done
+kill -9 "$first"
+wait "$first" 2>/dev/null || true
+printf '#!/bin/sh\n' >"$dir/bin/sleep"
+checks "$(check test pass)"
+run 7
+kill "$(cat "$dir/sleep-pid")"
+[[ $code == 0 ]] || fail "should not block the next one, got $code: $out"
+
+# Bash counts SECONDS on from the value it is given.
+name="commands that took longer than the wait on GitHub"
+setup none
+code=0
+out="$(SECONDS=500 "$script" 7 2>&1)" || code=$?
+[[ $code == 0 && "$out" == *green* ]] || fail "should count the 8 minutes from the push, got $code: $out"
+
 name="usage"
 setup true
 for args in "" "x" "7 8" "--start"; do
