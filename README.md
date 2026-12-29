@@ -154,7 +154,7 @@ The `review-change` runs of December 2026 found this:
 
 ```sh
 claude plugin validate .
-npx skills add . --list
+npx skills@1.12.2 add . --list
 tests/run.sh
 ```
 
