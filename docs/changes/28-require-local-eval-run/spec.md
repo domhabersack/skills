@@ -22,7 +22,7 @@ Issue: #28 · Author: @domhabersack · Status: draft
 ### This repository
 
 7. `.claude/before-merging` holds `evals/run-changed.sh origin/main` as its only command, and the `Before merging:` item in `CLAUDE.md` names the same command.
-8. The README's Evals section says that evals run locally, that a merge into `main` needs `local-verification`, and how the owner runs it for a PR they opened: `verify-local.sh --list <pr>`, then the command it prints.
+8. The README's Evals section says that evals run locally, that a merge into `main` needs `local-verification`, and how the owner runs it for a PR they opened: `verify-local.sh --list <pr>`, then the command it prints. It also corrects the size of a full run, which grew from 240 sessions to 316.
 9. `/babysit-pr` keeps asking the owner before each run. This change doesn't alter it.
 10. After the merge, a repository admin adds `local-verification` as a required status check to the `Default` ruleset. The agent's account can't, because it has the Write role.
 
@@ -58,7 +58,7 @@ Two bash scripts in `evals/`, next to `run.sh`, that run in macOS's bash 3.2. Th
 
 ## Concerns
 
-- **Skills compete for prompts:** a new description in one skill can stop another from loading, and only the changed skill's evals run. An agent that preloads a changed skill isn't tested either. Running everything instead is 240 sessions for each PR. The owner can run `evals/run.sh` without names before a release.
+- **Skills compete for prompts:** a new description in one skill can stop another from loading, and only the changed skill's evals run. An agent that preloads a changed skill isn't tested either. Running everything instead is 316 sessions for each PR: 158 cases on two models. The owner can run `evals/run.sh` without names before a release.
 - **A fixture change is expensive:** it runs every eval, which can take several usage windows. Each window needs another `verify-local.sh` run, and each run that a limit stops posts `failure`.
 - **Every PR needs the status:** once it is required, a PR that only changes the README needs a `verify-local.sh` run too. That run takes seconds.
 - **PRs `verify-local.sh` refuses:** it doesn't run code from forks or from authors without write access, and Dependabot has none. Those PRs can't get the status, so merging one takes the owner's bypass in the ruleset. Dependabot has opened two PRs here, both closed, and its configuration now skips the only package manifest.
