@@ -885,6 +885,16 @@ Steps 47 to 50 are superseded by step 54, which replaces the `CLAUDE.md` reader 
     - Test first: none: no behavior change. No URL the script reads has a query, so the case for one goes.
     - Files: `skills/babysit-pr/scripts/trusted-threads.sh`, `README.md` (the pinned `skills` CLI)
     - Commit: `refactor(babysit-pr): …`, `docs: …`
+133. Cover the two rules for the wait on GitHub that no test proved (thirty-third review; R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh` "commands that took longer than the wait on GitHub" and "a call killed while it waits on GitHub". The behavior exists, so each was seen failing with its rule removed in a scratch copy.
+    - Files: `tests/babysit-pr/push-fix.test.sh`
+    - Commit: `test(babysit-pr): cover the wait on GitHub after a push`
+134. The push gives nothing the lock, `--start` takes it, and a failing `gh` isn't reported as a closed PR or a failed check (R22).
+    - Test first: `tests/babysit-pr/push-fix.test.sh`: "a pre-push hook that leaves a process running", "a call killed while its pre-push hook runs", "GitHub out of reach once the commands passed", "one read of the checks that fails", "--start while a call runs"
+    - Files: `skills/babysit-pr/scripts/push-fix.sh`, `agents/pr-babysitter.md` (the wait also ends at `[killed]`, how Claude Code marks a stopped command; no test), `tests/babysit-pr/push-fix.test.sh`
+    - Commit: `test(babysit-pr): reproduce …`, then `fix(babysit-pr): …`
+
+After step 134, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 
 After step 132, `tests/run.sh` (default locale, C locale, bash 3.2) and both lint commands run at the head, and the agent runs `evals/run.sh babysit-pr pr-babysitter`.
 

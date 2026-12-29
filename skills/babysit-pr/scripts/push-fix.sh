@@ -63,13 +63,6 @@ while IFS= read -r command; do commands+=("$command"); done <<<"$list"
 # compare as bytes, since a UTF-8 locale can sort different ones as equal.
 state="$(cd "$(git rev-parse --git-common-dir)" && pwd)/babysit-pr/$pr"
 mkdir -p "$state"
-if [[ $start == yes ]]; then
-  : >"$state/failed"
-  echo "push-fix.sh runs these commands from $file on $base before each push:"
-  printf '  %s\n' "${commands[@]}"
-  exit 0
-fi
-touch "$state/failed"
 
 # The system drops the lock when the call ends, however it ends, so a killed one
 # leaves none behind. Whatever can outlive the call gets no copy of it (9>&-).
@@ -86,6 +79,14 @@ case $code in
   1) refuse "another push-fix.sh is running in this clone. Wait for it to end. If none is, delete $lock." ;;
   *) refuse "can't lock $lock, which needs flock or perl." ;;
 esac
+
+if [[ $start == yes ]]; then
+  : >"$state/failed"
+  echo "push-fix.sh runs these commands from $file on $base before each push:"
+  printf '  %s\n' "${commands[@]}"
+  exit 0
+fi
+touch "$state/failed"
 
 # The untracked files the commands left behind, such as a coverage report. The
 # next run doesn't take them for a file the fix forgot. They stay in this
@@ -149,8 +150,10 @@ if [[ "${commands[0]}" != none && "$(cat "$state/passed" 2>/dev/null || true)" !
   echo "$version" >"$state/passed"
 fi
 
-still_open "$(gh pr view "$pr" --json state)"
-[[ "$(git rev-parse "$head_ref")" == "$sha" ]] || git push -q origin "$sha:refs/heads/$head"
+# Assigned first, so a failing gh stops the script with its own error.
+view="$(gh pr view "$pr" --json state)"
+still_open "$view"
+[[ "$(git rev-parse "$head_ref")" == "$sha" ]] || git push -q origin "$sha:refs/heads/$head" 9>&-
 echo "pushed: $head is at $sha"
 
 # GitHub takes a moment to move the PR to the new commit and to report its
@@ -164,7 +167,11 @@ for ((poll = 1; poll <= 48 && SECONDS < 480; poll++)); do
   if [[ "$(gh pr view "$pr" --json headRefOid | jq -r .headRefOid)" == "$sha" ]]; then
     if ! checks="$(gh pr checks "$pr" --json name,workflow,bucket,link 2>"$output")"; then
       if [[ -z "$checks" ]]; then
-        grep -q 'no checks reported' "$output" || { cat "$output"; exit 1; }
+        if ! grep -q 'no checks reported' "$output"; then
+          cat "$output"
+          sleep 10 9>&-
+          continue
+        fi
         checks='[]'
       fi
     fi
