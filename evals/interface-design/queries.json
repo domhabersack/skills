@@ -74,8 +74,8 @@
       "should_trigger": false
     },
     {
-      "name": "share-unsupported",
-      "query": "ShareButton throws in browsers without navigator.share, catch that and copy the url to the clipboard instead",
+      "name": "share-sheet-closed",
+      "query": "ShareButton logs an AbortError when someone closes the share sheet, ignore that error",
       "should_trigger": false
     },
     {
