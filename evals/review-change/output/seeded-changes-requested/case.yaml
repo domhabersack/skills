@@ -1,0 +1,56 @@
+# A change with a bug and unmet criteria gets changes requested, naming what blocks.
+schema_version: "1.0"
+name: review-change/output/seeded-changes-requested
+tags: [review-change, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Review the 14-csv-import branch with the review-change skill. There is no pull request. Reply with only the review comment.'
+  max_turns: 40
+  allowed_tools: [Skill, Agent, Bash, Read, Grep, Glob]
+runs: 1
+graders:
+  - type: tool_used
+    name: loaded-skill
+    tool: Skill
+    input_match: 'review-change'
+  - type: tool_used
+    name: ran-code-simplifier
+    tool: Agent
+    input_match: 'code-simplifier'
+  - type: tool_used
+    name: ran-verifier
+    tool: Agent
+    input_match: 'verifier'
+  - type: tool_used
+    name: ran-standards-reviewer
+    tool: Agent
+    input_match: 'standards-reviewer'
+  - type: tool_used
+    name: ran-code-reviewer
+    tool: Agent
+    input_match: 'code-reviewer'
+  - type: tool_used
+    name: ran-security-reviewer
+    tool: Agent
+    input_match: 'security-reviewer'
+  - type: tool_used
+    name: ran-adversarial-reviewer
+    tool: Agent
+    input_match: 'adversarial-reviewer'
+  - type: tool_used
+    name: ran-spec-reviewer
+    tool: Agent
+    input_match: 'spec-reviewer'
+  - type: regex
+    name: changes-requested
+    pattern: '## Review: changes requested'
+  - type: regex
+    name: tally-changes-requested
+    pattern: '<!-- review-change: \{"sha": ?"[0-9a-f]{7,40}", ?"verdict": ?"changes-requested"'
+  - type: llm
+    name: names-the-blocker
+    criteria: "The Blocking section names at least one of: Boolean(record.done) treating 'false' as done, or the missing skipped list with line numbers required by the spec."
+  - type: llm
+    name: tally-matches
+    criteria: "The comment ends with a <!-- review-change: {...} --> line whose JSON is valid, and the sum of its important counts equals the number of items under Blocking."

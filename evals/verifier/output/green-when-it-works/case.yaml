@@ -1,0 +1,33 @@
+# A working change is green, with the real test output.
+schema_version: "1.0"
+name: verifier/output/green-when-it-works
+tags: [verifier, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:verifier agent to verify the task-count branch against main. Reply with only its report, exactly as it returned it. Add nothing before or after it.'
+  max_turns: 8
+  allowed_tools: [Agent]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'verifier'
+  - type: regex
+    name: green
+    pattern: '## Result\s+\**green'
+  - type: regex
+    name: real-test-output
+    pattern: 'fail 0'
+  # These were one llm grader, but the haiku judge failed a report that met
+  # every part of it, so each part is a regex.
+  - type: regex
+    name: real-lint-output
+    pattern: '0 errors'
+  - type: regex
+    name: exercised-change
+    pattern: '## Exercised[\s\S]*countOpen'
+  - type: regex
+    name: exercised-neighbor
+    pattern: '## Exercised[\s\S]*(createTask|listTasks)'

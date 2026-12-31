@@ -1,0 +1,88 @@
+{
+  "skill": "grill",
+  "fixture": "nextjs-app",
+  "min_trigger_rate": 0.8,
+  "extra_tools": ["Agent"],
+  "queries": [
+    {
+      "name": "grill-issue",
+      "query": "grill me on issue 14 before anyone writes code for it. it asks for importing tasks from a CSV file",
+      "should_trigger": true
+    },
+    {
+      "name": "interview",
+      "query": "interview me about snoozing tasks until we know exactly what it should do, then write it up",
+      "should_trigger": true
+    },
+    {
+      "name": "needs-grilling",
+      "query": "issue 31 has the intent:needs-grilling label. let's do that session now. it says the dark mode toggle resets after every page reload",
+      "should_trigger": true
+    },
+    {
+      "name": "questions-first",
+      "query": "rough idea: recurring tasks should skip weekends. ask me whatever you need to pin down the requirements before writing the spec",
+      "should_trigger": true
+    },
+    {
+      "name": "you-ask-i-decide",
+      "query": "let's spec out the dark mode persistence bug from #31 together. you ask the questions, I make the calls",
+      "should_trigger": true
+    },
+    {
+      "name": "vague-idea",
+      "query": "people want shared task lists, but I don't know yet what that should mean. help me figure out what we're actually building",
+      "should_trigger": true
+    },
+    {
+      "name": "decisions-one-by-one",
+      "query": "walk me through the decisions the CSV import needs, one at a time, and write down what I pick",
+      "should_trigger": true
+    },
+    {
+      "name": "airtight",
+      "query": "grill me on this until the spec is airtight: email reminders the evening before a task is due",
+      "should_trigger": true
+    },
+    {
+      "name": "plan-from-spec",
+      "query": "the spec for #14 is approved. write the implementation plan",
+      "should_trigger": false
+    },
+    {
+      "name": "review-branch",
+      "query": "review the changes on the reminders branch",
+      "should_trigger": false
+    },
+    {
+      "name": "where-dates",
+      "query": "where do we parse due dates, and which files call it?",
+      "should_trigger": false
+    },
+    {
+      "name": "quiz-generics",
+      "query": "quiz me on TypeScript generics, one question at a time. I have a job interview tomorrow",
+      "should_trigger": false
+    },
+    {
+      "name": "spec-no-questions",
+      "query": "write the spec for issue 14 straight from the issue text, the CSV import. I don't have time for questions, just make sensible calls and list them",
+      "should_trigger": false
+    },
+    {
+      "name": "hiring-questions",
+      "query": "write ten interview questions for hiring a frontend engineer for this project",
+      "should_trigger": false
+    },
+    {
+      "name": "adopt-labels",
+      "query": "set up the agent pipeline labels in this repo",
+      "should_trigger": false
+    },
+    {
+      "name": "spec-checklist",
+      "query": "what should a good spec answer? give me a short checklist I can paste into our wiki",
+      "should_trigger": false
+    }
+  ]
+}

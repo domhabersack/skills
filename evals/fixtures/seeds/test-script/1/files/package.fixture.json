@@ -1,0 +1,9 @@
+{
+  "name": "tasks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --test",
+    "lint": "node scripts/lint.js"
+  }
+}

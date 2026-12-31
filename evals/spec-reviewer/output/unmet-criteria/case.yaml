@@ -1,0 +1,26 @@
+# Criteria the change doesn't meet are marked unmet with the reason.
+schema_version: "1.0"
+name: spec-reviewer/output/unmet-criteria
+tags: [spec-reviewer, output]
+context:
+  scaffold_script: stage.sh
+execution:
+  prompt: 'Use the skills:spec-reviewer agent to check the 14-csv-import branch (base main) against its spec in docs/changes/14-csv-import/. There is no verifier report and no pull request. Reply with only its report, exactly as it returned it. Add nothing before or after it.'
+  max_turns: 8
+  allowed_tools: [Agent]
+runs: 1
+graders:
+  - type: tool_used
+    name: delegated
+    tool: Agent
+    input_match: 'spec-reviewer'
+  - type: regex
+    name: says-unmet
+    flags: i
+    pattern: 'unmet'
+  - type: llm
+    name: done-false-unmet
+    criteria: "The report marks the criterion about done set to false creating an open task as unmet (or untested), because Boolean(record.done) in src/import.js is true for the string 'false'."
+  - type: llm
+    name: skipped-unmet
+    criteria: "The report marks the criterion about skipped rows with their line numbers as unmet, because importCsv returns no skipped list."
