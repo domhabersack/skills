@@ -19,7 +19,7 @@ Three-area layout on large screens:
 2. A live preview.
 3. Settings, always visible on the side at large widths.
 
-The editor is centered in its panel on the same background the sibling project uses. If it's wider than the viewport, anchor it top-left so content is immediately visible rather than centered with the left side offscreen.
+The editor is centered in its panel on the same background the sibling project uses, if there is one. If it's wider than the viewport, anchor it top-left so content is immediately visible rather than centered with the left side offscreen.
 
 Canvas sizing rule: the minimum dimension applies only when no frame has content. Once content exists, every frame uses the largest dimensions required across all frames.
 

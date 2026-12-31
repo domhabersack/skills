@@ -7,9 +7,11 @@ description: Use when creating, restyling, or reviewing frontend pages, componen
 
 The default taste for new and existing UIs. It should follow the guidelines laid out by **Refactoring UI**: clean and hierarchical, and nothing like Material UI. For wording and typography inside the UI, also use the `ui-microcopy` skill. Component details live in `references/components.md` and panel and editor layouts in `references/layout-and-panels.md`; read the one that matches the task.
 
+The class names and components assume React, Tailwind CSS, Headless UI, and Heroicons. In a project without them, apply the same rules with what it already uses. Adding one of them is a new dependency, so ask first.
+
 ## Start from what exists
 
-1. **Look at sibling projects first.** If another project of the user's has the same element (`../codeshots`, `../codereels`, `../graphite`), read its component and match font sizes, spacing, heights, colors, and behavior. The sibling "holds the truth". Never change the reference project to match the new one.
+1. **Look at sibling projects first.** If another project of the user's, such as a repository next to this one, has the same element, read its component and match font sizes, spacing, heights, colors, and behavior. The sibling "holds the truth". Never change the reference project to match the new one. Without such a project, skip this step.
 2. Check for a shared component (Button, Link, Input, Label, Select) before writing any Tailwind classes for that element. Extract the component when markup repeats, and when finishing a change, scan for more repetition.
 3. When something works in project A and not in B, find out why it works in A and bring B in line, rather than inventing a second solution.
 
@@ -36,7 +38,7 @@ Patterns that are fine on their own but so overused in AI-generated interfaces t
 
 ## Color
 
-- Each project has **one main color** taken from the default Tailwind palette (sky for codeshots and graphite). Avoid AI indigo, default violet, and other overused choices. If told "there is too much violet", look for leaks in toggles, focus rings, and badges.
+- Each project has **one main color** taken from the default Tailwind palette (for example sky). Avoid AI indigo, default violet, and other overused choices. If told "there is too much violet", look for leaks in toggles, focus rings, and badges.
 - Neutrals are zinc. Use the main color for actions, links, and active navigation. Switches/toggles may use emerald, kept to one shade throughout.
 - Focus rings use the main color. Check them when changing the palette.
 - Buttons follow the button recipe in `references/components.md`, in the project's color.
@@ -77,7 +79,7 @@ Patterns that are fine on their own but so overused in AI-generated interfaces t
 - Inputs on mobile must not trigger zoom-on-focus (use at least 16px text in inputs).
 - If a horizontal scroller is needed (timeline of keyframes), show a real, easily grabbable scrollbar and make sure scrolling doesn't start a drag.
 - Settings that are a panel on large screens appear on small screens _below_ the toolbar and push the page content down rather than floating above it.
-- Ensure a safe area around canvases/previews. Use the same padding as the sibling project, and at least 32px on every side.
+- Ensure a safe area around canvases/previews. Use the same padding as the sibling project, if there is one, and at least 32px on every side.
 
 ## Accessibility
 
@@ -88,6 +90,6 @@ Patterns that are fine on their own but so overused in AI-generated interfaces t
 
 ## Process
 
-- Use **Headless UI** primitives (Dialog, Listbox, Switch, Menu) rather than hand-rolled equivalents. Icons come from `@heroicons/react`. Never inline SVG in a component.
+- Where the project has it, use **Headless UI** primitives (Dialog, Listbox, Switch, Menu) rather than hand-rolled equivalents. Icons come from `@heroicons/react`. Never inline SVG in a component.
 - When a design decision is corrected, ask whether it should become a rule in the project's CLAUDE.md. If the same feedback comes twice, add it.
 - Show the result at small and large widths and check both before calling a UI change done.

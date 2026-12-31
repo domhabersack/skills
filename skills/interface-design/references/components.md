@@ -16,6 +16,8 @@ hover:bg-sky-500
 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600
 ```
 
+On small screens, add `min-h-12`: the recipe alone is about 32px high, below the 48px touch target in `SKILL.md`.
+
 (The original snippet includes `shadow-xs`; see the no-resting-shadows rule in `SKILL.md`. Drop it in projects that ban shadows.)
 
 ## Badge
@@ -32,11 +34,11 @@ inline-flex items-center rounded-md bg-gray-100 px-2 py-1 text-xs font-medium te
 
 ## Select (Headless UI Listbox)
 
-- Never use a native `<select>`.
+- Never use a native `<select>` in a project that has Headless UI.
 - The options list is exactly as wide as the select box.
 - Each option can render a `preview` (a swatch, "Aa" in the font, an aspect-ratio demo) **before** the label. The preview sits in a `size-5` container, centered, so labels all align on one axis. Skip the preview for "Auto" or leave it out for the theme select when it adds nothing, and don't use monospace for the selected font name.
 - Aspect-ratio demos: a dark zinc fill with a 2px darker zinc border, not pure black bars.
-- Option height and select box height match the sibling project.
+- Option height and select box height match the sibling project, if there is one.
 - Small visual pickers (colors, gradients) can be a wrapping grid of small rounded buttons showing a swatch, with the name as `title`. Swatches stay square and don't shrink (`shrink-0`).
 
 ## Switch
@@ -45,7 +47,7 @@ Headless UI `Switch`, left of its label, one shade of green throughout. A muted 
 
 ## Copy button
 
-One generic component for every copy-to-clipboard. Heroicons `square-2-stack`, swaps to a green check on success, back after a few seconds. Looks like a button (GitHub-style). No text label. In a dark code box, it sits in the top-right corner in a light color and is plainly clickable.
+One generic component for every copy-to-clipboard. Heroicons `square-2-stack`, swaps to a green check on success, back after a few seconds. Looks like a button (GitHub-style). No text label, so it needs `title` and `aria-label`. In a dark code box, it sits in the top-right corner in a light color and is plainly clickable.
 
 ## Tables
 
