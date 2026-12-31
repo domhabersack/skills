@@ -1,0 +1,107 @@
+{
+  "skill": "interface-design",
+  "fixture": "nextjs-app",
+  "min_trigger_rate": 0.8,
+  "queries": [
+    {
+      "name": "settings-looks-unfinished",
+      "query": "the settings page looks like a wireframe, make it look better",
+      "should_trigger": true
+    },
+    {
+      "name": "add-lists-page",
+      "query": "add a page at /lists that shows all my lists with how many open tasks each one has",
+      "should_trigger": true
+    },
+    {
+      "name": "landing-page",
+      "query": "build a landing page for todo-app in app/page.tsx: a hero, three features, and the pricing cards",
+      "should_trigger": true
+    },
+    {
+      "name": "pro-plan-stands-out",
+      "query": "restyle components/PricingCards.tsx so the Pro plan stands out from Free",
+      "should_trigger": true
+    },
+    {
+      "name": "list-picker-swatches",
+      "query": "swap the native select in ListPicker for a dropdown that shows a color swatch next to each list",
+      "should_trigger": true
+    },
+    {
+      "name": "modal-on-phones",
+      "query": "components/Modal.tsx is unusable on my phone, make it work on small screens",
+      "should_trigger": true
+    },
+    {
+      "name": "task-details-panel",
+      "query": "I want a resizable panel to the right of the task list that shows the details of the selected task",
+      "should_trigger": true
+    },
+    {
+      "name": "due-dates-too-loud",
+      "query": "the due dates in TaskList compete with the task titles, make them less prominent",
+      "should_trigger": true
+    },
+    {
+      "name": "style-toast",
+      "query": "the toast is unstyled text at the bottom of the page right now, give it a proper design",
+      "should_trigger": true
+    },
+    {
+      "name": "review-header-footer",
+      "query": "look at Header.tsx and Footer.tsx and tell me what's wrong with the layout and visual hierarchy. don't change anything yet",
+      "should_trigger": true
+    },
+    {
+      "name": "persist-dark-mode",
+      "query": "the dark mode choice in Header.tsx is lost on reload, save it in localStorage",
+      "should_trigger": false
+    },
+    {
+      "name": "usage-meter-named-export",
+      "query": "change UsageMeter from a default export to a named export and update whatever imports it",
+      "should_trigger": false
+    },
+    {
+      "name": "settings-casing-audit",
+      "query": "go through the settings page copy and list every heading or label that isn't sentence case. don't change anything, just give me the list",
+      "should_trigger": false
+    },
+    {
+      "name": "legacy-banner-usage",
+      "query": "is components/LegacyBanner.tsx still used anywhere?",
+      "should_trigger": false
+    },
+    {
+      "name": "share-unsupported",
+      "query": "ShareButton throws in browsers without navigator.share, catch that and copy the url to the clipboard instead",
+      "should_trigger": false
+    },
+    {
+      "name": "test-pricing-plans",
+      "query": "write a vitest test that checks PricingCards renders every plan's features",
+      "should_trigger": false
+    },
+    {
+      "name": "paginate-tasks-api",
+      "query": "add limit and offset params to GET /api/tasks",
+      "should_trigger": false
+    },
+    {
+      "name": "design-task-storage",
+      "query": "how would you design the redis keys if tasks could belong to more than one list?",
+      "should_trigger": false
+    },
+    {
+      "name": "layout-file-explainer",
+      "query": "what's the difference between layout.tsx and template.tsx in the next.js app router?",
+      "should_trigger": false
+    },
+    {
+      "name": "bump-react",
+      "query": "bump react and react-dom in package.json to 19.0.1",
+      "should_trigger": false
+    }
+  ]
+}
