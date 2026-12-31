@@ -229,10 +229,11 @@ grep -q "^status $sha .*state=failure.*description=placeholder in before-merge c
 
 name="this repository's .claude/before-merging"
 setup "$repo_root/$list_file"
-run
-[[ $code == 1 ]] || fail "should fail on the placeholder, got $code: $out"
-grep -q "^status $sha .*state=failure.*description=placeholder in before-merge command: evals/run.sh <skill or agent>\.\.\.$" "$CALLS" ||
-  fail "should read its one command: $(cat "$CALLS")"
+code=0
+out="$("$script" --list 7 2>&1)" || code=$?
+[[ $code == 0 && "$out" == "would run, in order, at $sha:
+  evals/run-changed.sh origin/main
+to run: "* ]] || fail "should list its one command, got $code: $out"
 
 name="fork"
 setup "$dir/touch-mark"

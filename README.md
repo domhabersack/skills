@@ -114,13 +114,14 @@ Every skill has trigger evals: prompts that should load it before the first edit
 ```sh
 evals/run.sh                        # every skill
 evals/run.sh engineering-standards  # one skill
+evals/run-changed.sh origin/main    # what this branch changes
 ```
 
 The runner needs `claude` and Node.js on your `PATH`.
 
 Skills here should work whichever model a session runs on, so every prompt runs once on Sonnet and Opus, and each model gets its own verdict. The run prints how often each skill loaded per model, and fails when a skill loads for fewer than 80% of its prompts or for any near-miss on either model. Haiku isn't tested: nobody is expected to run these skills from a Haiku session. One run per model can be unlucky: when a case fails, rerun just that case with `EVAL_RUNS=3`, such as `EVAL_RUNS=3 evals/run.sh engineering-standards/plain/add-rate-limit`, before changing the skill's description.
 
-`EVAL_MODELS` (default `sonnet opus`) picks the models, and every model that runs must pass. With `EVAL_MODELS=opus`, only Opus runs. A full run is 240 sessions, 120 cases on each model, about the cost of 360 Sonnet sessions, since Opus costs twice as much per token as Sonnet. It uses whatever `claude` is logged in with, so on a Claude subscription it counts against the plan’s usage limits instead of costing API credits.
+`EVAL_MODELS` (default `sonnet opus`) picks the models, and every model that runs must pass. With `EVAL_MODELS=opus`, only Opus runs. A full run is 316 sessions, 158 cases on each model, about the cost of 474 Sonnet sessions, since Opus costs twice as much per token as Sonnet. It uses whatever `claude` is logged in with, so on a Claude subscription it counts against the plan’s usage limits instead of costing API credits.
 
 Runs resume. `evals/run.sh` runs each case as its own `claude plugin eval` and saves its result, report, log and each run's trace (`trace-1.jsonl`, ...) under `evals/results/cases/<model>/<case>/`, with a fingerprint: a hash of the plugin, the fixtures, the case's own folder and `EVAL_RUNS`. A case runs again only when it has no result for its current fingerprint. When a usage limit stops a run, it skips the cases not started yet and prints the reset time, and running the same command again after the reset runs only the cases left. A change to a skill or agent reruns every case, since skills compete for the same prompts; a change to one case reruns only that case. `EVAL_FRESH=1` runs everything again, or with a case name just that case, for example to get traces for a miss.
 
@@ -134,7 +135,21 @@ Trigger cases stop after 8 turns: whether the skill loaded is settled within the
 
 Every subagent has hand-written output cases in `evals/<agent>/output/`, which ask the main session to delegate a question and grade the report it passes back. The review agents run against `node-tasks`, a fixture with no dependencies whose tests run with `node --test`. Each case adds a seeded branch with `evals/fixtures/seed.sh <seed>`: every numbered directory under `evals/fixtures/seeds/<seed>/` becomes one commit, from `1` up, such as a change with a planted bug for a reviewer to find.
 
-Evals run locally only. Run them for every skill a pull request adds or changes before opening it.
+Evals run locally only, and a merge into `main` needs them: the `Default` ruleset requires the `local-verification` status on the pull request's latest commit. Every pull request needs that status, and one that changes no skill or agent gets it in seconds. `/babysit-pr` asks before it runs them. For a pull request you opened yourself, run this, then the command it prints:
+
+```sh
+skills/babysit-pr/scripts/verify-local.sh --list <pr>
+```
+
+That runs `evals/run-changed.sh origin/main`, the command in `.claude/before-merging`. It picks the evals from the diff:
+
+- A change to `skills/<name>/`, `agents/<name>.md` or `evals/<name>/` runs the evals of that skill or agent.
+- A change to `evals/fixtures/`, `evals/scripts/` or `evals/run.sh` runs every eval.
+- Any other change runs none.
+
+It keeps the results in the main clone, so after a usage limit, `verify-local.sh` carries on with the cases left. It doesn't run the evals of other skills, although a new description can stop them from loading, so run `evals/run.sh` without names before a release.
+
+Pull requests from forks, Dependabot and anyone else without write access can't get the status, because `verify-local.sh` won't run their code. Merging one takes a bypass in the ruleset.
 
 ### What to expect
 
