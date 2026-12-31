@@ -45,7 +45,7 @@ $ claude plugin validate .
 ✔ Validation passed with warnings
 
 $ mise exec -- npx skills@1.12.2 add . --list
-◇  Found 7 skills
+◇  Found 8 skills
 ```
 
 The two validation warnings (CLAUDE.md at the plugin root, no icon) are expected.
