@@ -155,6 +155,17 @@ out="$(EVAL_MODELS=sonnet "$runner" "$misgraded" 2>&1)" || fail "a saved result 
 [[ "$(calls)" == 0 ]] || fail "a saved result ran again instead of being graded again"
 grep -q '"evalPassed": false' "$saved" || fail "the saved result's grade wasn't kept as evalPassed"
 
+# A saved result whose case this checkout doesn't have, such as one from
+# another branch or of a deleted case, is left alone.
+gone="$dir/results/sonnet/other-skill__plain__gone"
+cp -R "$dir/results/sonnet/${third//\//__}" "$gone"
+node -e 'const fs = require("fs"), r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  r.cases[0].dir = "evals/other-skill/cases/plain/gone"; fs.writeFileSync(process.argv[1], JSON.stringify(r));' "$gone/result.json"
+before="$(cat "$gone/result.json")"
+: >"$CALLS"
+out="$(EVAL_MODELS=sonnet "$runner" "$third" 2>&1)" || fail "a saved result without its case stopped the run: $out"
+[[ "$(cat "$gone/result.json")" == "$before" ]] || fail "a saved result without its case changed"
+
 # A case whose fingerprint changed runs again; the others don't.
 echo stale >"$dir/results/sonnet/${third//\//__}/fingerprint"
 : >"$CALLS"

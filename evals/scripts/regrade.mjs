@@ -26,7 +26,10 @@ function regrade(resultPath) {
   for (const evalCase of result.cases ?? []) {
     const name = evalCase.graders?.[0]?.name;
     if (name !== "loaded-before-first-change" && name !== "not-loaded") continue;
-    const grade = graderOf(join(evalCase.dir, "case.yaml"), name);
+    // Branches share the saved results, so this one may not have the case.
+    const caseYaml = join(evalCase.dir, "case.yaml");
+    if (!existsSync(caseYaml)) continue;
+    const grade = graderOf(caseYaml, name);
     evalCase.arms.with.forEach((run, index) => {
       const trace = join(dirname(resultPath), `trace-${index + 1}.jsonl`);
       const graded = run.graders?.find((g) => g.name === name);
